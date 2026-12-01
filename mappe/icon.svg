@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <!-- Quelle/Vorschau des App-Symbols. Die PNGs baut werkzeuge\icons_bauen.py (gleiches Bild). -->
+  <rect width="512" height="512" rx="113" fill="#1f3a5f"/>
+  <rect x="87" y="102" width="154" height="72" rx="26" fill="#264b78"/>
+  <rect x="87" y="143" width="338" height="266" rx="36" fill="#2d5a8e"/>
+  <text x="256" y="365" text-anchor="middle" font-family="Barlow Condensed, Arial Narrow, Arial, sans-serif" font-weight="700" font-size="256" fill="#f2b705">B</text>
+</svg>

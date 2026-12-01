@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 210" width="320" height="210" font-family="-apple-system, Segoe UI, Arial, sans-serif">
+  <!-- Eigene Skizze: Teilen-Menü, Eintrag "Zum Home-Bildschirm" -->
+  <rect x="0" y="0" width="320" height="210" rx="14" fill="#f7f8fa"/>
+  <rect x="16" y="14" width="288" height="182" rx="12" fill="#ffffff" stroke="#d5dae0"/>
+  <text x="32" y="44" font-size="14" fill="#1b2430">Kopieren</text>
+  <line x1="32" y1="56" x2="288" y2="56" stroke="#e9ecf0"/>
+  <text x="32" y="82" font-size="14" fill="#1b2430">Zur Leseliste hinzufügen</text>
+  <line x1="32" y1="94" x2="288" y2="94" stroke="#e9ecf0"/>
+  <rect x="22" y="100" width="276" height="40" rx="8" fill="#fff4d6" stroke="#f2b705" stroke-width="3"/>
+  <text x="32" y="126" font-size="15" fill="#1b2430" font-weight="700">Zum Home-Bildschirm</text>
+  <rect x="262" y="109" width="22" height="22" rx="5" fill="none" stroke="#1b2430" stroke-width="2"/>
+  <path d="M273 114 L273 126 M267 120 L279 120" stroke="#1b2430" stroke-width="2"/>
+  <line x1="32" y1="150" x2="288" y2="150" stroke="#e9ecf0"/>
+  <text x="32" y="176" font-size="14" fill="#5b6675">nach unten wischen, falls nicht sichtbar</text>
+</svg>

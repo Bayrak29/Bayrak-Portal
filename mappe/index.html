@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src https://tieypqqmdpzpxzxottik.supabase.co; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#1f3a5f">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Mappe">
+<title>Bayrak Auftragsmappe</title>
+<link rel="manifest" href="manifest.webmanifest?v=1">
+<link rel="apple-touch-icon" href="apple-touch-icon.png?v=1">
+<link rel="icon" type="image/png" href="icon-192.png?v=1">
+<link rel="stylesheet" href="style.css?v=1">
+</head>
+<body>
+
+<header id="kopf" class="top versteckt">
+  <button id="zurueck" type="button" class="zurueck versteckt" aria-label="Zurück">‹</button>
+  <div class="kopf-text">
+    <div id="kopf-titel" class="t">Auftragsmappe</div>
+    <div id="kopf-unter" class="s"></div>
+  </div>
+  <button id="kopf-ich" type="button" class="avatar avatar-ich versteckt" aria-label="Mein Bereich"></button>
+</header>
+
+<div id="leiste-netz" class="leiste leiste-rot versteckt" role="status">Keine Verbindung – Änderungen gehen gerade nicht.</div>
+<div id="leiste-push" class="leiste versteckt" role="status">
+  <span id="leiste-push-text" class="leiste-text"></span>
+  <button id="leiste-push-knopf" type="button" class="leiste-knopf">Mitteilungen einrichten</button>
+  <button id="leiste-push-weg" type="button" class="leiste-weg" aria-label="Leiste ausblenden" title="Bis zum nächsten Öffnen ausblenden">×</button>
+</div>
+
+<main>
+  <!-- Laden -->
+  <section id="s-laden" class="seite mitte-seite">
+    <div class="logo">B</div>
+    <p class="leise mitte">Einen Moment …</p>
+  </section>
+
+  <!-- Fehler -->
+  <section id="s-fehler" class="seite mitte-seite versteckt">
+    <div class="logo">B</div>
+    <h2 class="mitte">Das hat nicht geklappt</h2>
+    <p id="fehler-text" class="mitte"></p>
+    <button id="fehler-neu" type="button" class="knopf">Nochmal versuchen</button>
+    <button id="fehler-anmelden" type="button" class="knopf leise">Zur Anmeldung</button>
+  </section>
+
+  <!-- Anmelden -->
+  <section id="s-anmelden" class="seite mitte-seite versteckt">
+    <div class="logo">B</div>
+    <div class="mitte"><b class="gross">Bayrak Auftragsmappe</b><br><span class="leise">Bitte anmelden</span></div>
+    <p id="anmelden-hinweis" class="hinweis-box versteckt"></p>
+    <div class="feld">
+      <label for="an-name">Anmeldename</label>
+      <input id="an-name" type="text" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="30" enterkeyhint="next">
+    </div>
+    <div class="feld">
+      <label for="an-pw">Passwort</label>
+      <input id="an-pw" type="password" autocomplete="current-password" maxlength="128" enterkeyhint="go">
+    </div>
+    <p id="an-meldung" class="meldung versteckt" role="alert"></p>
+    <button id="an-knopf" type="button" class="knopf">Anmelden</button>
+    <div class="trenn">Kein Zugang? Nur der Chef kann einladen. Passwort vergessen? Beim Chef einen neuen Link holen.</div>
+  </section>
+
+  <!-- Einladung / Passwort-Link -->
+  <section id="s-einladung" class="seite mitte-seite versteckt">
+    <div class="logo">B</div>
+    <div class="mitte"><b id="ein-titel" class="gross">Willkommen</b><br><span id="ein-unter" class="leise"></span></div>
+    <div id="ein-anm-feld" class="feld">
+      <label for="ein-anm">Anmeldename (selbst wählen)</label>
+      <input id="ein-anm" type="text" maxlength="30" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="next">
+      <p class="leise klein">Nicht nur deinen Vornamen, z. B. alp.b29 (6–30 Zeichen: a–z, 0–9, Punkt, Bindestrich, Unterstrich). Bitte merken.</p>
+    </div>
+    <div id="ein-anm-box" class="anmeldename-box">
+      <div class="leise klein">Dein Anmeldename</div>
+      <div id="ein-anmeldename" class="anmeldename"></div>
+      <div class="leise klein">Bitte merken – den brauchst du später nochmal.</div>
+    </div>
+    <div class="feld">
+      <label for="ein-pw1">Neues Passwort</label>
+      <input id="ein-pw1" type="password" autocomplete="new-password" maxlength="128" enterkeyhint="next">
+    </div>
+    <div class="feld">
+      <label for="ein-pw2">Passwort wiederholen</label>
+      <input id="ein-pw2" type="password" autocomplete="new-password" maxlength="128" enterkeyhint="go">
+    </div>
+    <p class="leise klein">Mindestens 8 Zeichen, nicht dein Name, nicht „12345678“.</p>
+    <p id="ein-meldung" class="meldung versteckt" role="alert"></p>
+    <button id="ein-knopf" type="button" class="knopf">Beitreten</button>
+    <div class="trenn">Der Link gilt nur einmal und nur 7 Tage.</div>
+  </section>
+
+  <!-- Hinweis: nicht in Safari geöffnet (iPhone) -->
+  <section id="s-safari" class="seite versteckt">
+    <h2>Bitte in Safari öffnen</h2>
+    <p>Dieser Link wurde in einem anderen Browser geöffnet (z. B. in WhatsApp oder Chrome). Auf dem iPhone funktionieren Mitteilungen nur über <b>Safari</b>.</p>
+    <img class="anleitung-bild" src="bilder/ios-1-safari.svg?v=1" alt="In Safari öffnen">
+    <div class="schritt"><span class="nr">1</span><span>Auf <b>„Link kopieren“</b> tippen.</span></div>
+    <div class="schritt"><span class="nr">2</span><span><b>Safari</b> öffnen, oben in die Adresszeile tippen, <b>Einsetzen und öffnen</b>.</span></div>
+    <button id="safari-kopieren" type="button" class="knopf">Link kopieren</button>
+    <p id="safari-meldung" class="leise klein versteckt"></p>
+    <button id="safari-trotzdem" type="button" class="knopf leise">Trotzdem hier weiter</button>
+  </section>
+
+  <!-- Einrichtung je Gerät -->
+  <section id="s-einrichtung" class="seite versteckt">
+    <h2 id="einr-titel">Mitteilungen einschalten</h2>
+    <div id="einr-inhalt" class="stapel"></div>
+    <div class="hinweis"><p class="klein">Die Mappe erkennt selbst, ob das schon gemacht ist, und erinnert oben mit einer Leiste, solange Mitteilungen noch nicht gehen.</p></div>
+    <button id="einr-spaeter" type="button" class="knopf leise">Später</button>
+  </section>
+
+  <!-- Die Mappe -->
+  <section id="s-mappe" class="seite versteckt">
+    <div class="werkzeug">
+      <div class="umschalter" role="tablist" aria-label="Ansicht">
+        <button type="button" class="um" data-ansicht="liste">Liste</button>
+        <button type="button" class="um" data-ansicht="tafel">Tafel</button>
+        <button type="button" class="um" data-ansicht="woche">Woche</button>
+      </div>
+      <button id="neu-laden" type="button" class="rund" aria-label="Neu laden" title="Neu laden">↻</button>
+    </div>
+
+    <div id="v-liste">
+      <div class="tabs" role="tablist" aria-label="Filter">
+        <button type="button" class="tab" data-reiter="alle">Alle</button>
+        <button type="button" class="tab" data-reiter="meine">Meine</button>
+        <button type="button" class="tab" data-reiter="frei">Frei</button>
+        <button type="button" class="tab" data-reiter="arbeit">In Arbeit</button>
+        <button type="button" class="tab" data-reiter="erledigt">Erledigt</button>
+      </div>
+      <div id="liste" class="stapel"></div>
+    </div>
+
+    <div id="v-tafel" class="versteckt">
+      <div class="spalten">
+        <div class="spalte"><h4>Frei</h4><div id="tafel-frei" class="stapel-eng"></div></div>
+        <div class="spalte"><h4>In Arbeit</h4><div id="tafel-dran" class="stapel-eng"></div></div>
+        <div class="spalte"><h4>Erledigt</h4><div id="tafel-fertig" class="stapel-eng"></div></div>
+      </div>
+    </div>
+
+    <div id="v-woche" class="versteckt">
+      <div class="wochen-kopf">
+        <button id="woche-zurueck" type="button" class="rund" aria-label="Woche davor">‹</button>
+        <button id="woche-heute" type="button" class="tab">Diese Woche</button>
+        <button id="woche-vor" type="button" class="rund" aria-label="Nächste Woche">›</button>
+      </div>
+      <div id="woche" class="stapel-eng"></div>
+    </div>
+
+    <button id="plus" type="button" class="plus versteckt" aria-label="Neuer Auftrag">+</button>
+  </section>
+
+  <!-- Ein Auftrag -->
+  <section id="s-auftrag" class="seite versteckt">
+    <div id="a-pillen" class="meta"></div>
+    <div id="a-beschreibung" class="beschreibung"></div>
+    <div id="a-aktionen" class="stapel"></div>
+    <div class="trenn">— Verlauf —</div>
+    <div id="a-verlauf" class="stapel-eng"></div>
+    <div id="a-kommentar-box" class="kommentar-box">
+      <textarea id="a-kommentar" rows="2" maxlength="1000" placeholder="Kommentar schreiben …"></textarea>
+      <button id="a-senden" type="button" class="knopf">Senden</button>
+    </div>
+  </section>
+
+  <!-- Neuer Auftrag / Bearbeiten -->
+  <section id="s-formular" class="seite versteckt">
+    <div class="feld"><label for="f-ort">Ort</label><input id="f-ort" type="text" maxlength="60" placeholder="z. B. Werk 2"></div>
+    <div class="feld"><label for="f-titel">Was ist zu tun</label><input id="f-titel" type="text" maxlength="120" placeholder="z. B. Leuchten in Halle B tauschen"></div>
+    <div class="feld"><label for="f-beschreibung">Beschreibung</label><textarea id="f-beschreibung" rows="5" maxlength="4000"></textarea></div>
+    <p class="leise klein">Bitte keine Telefonnummern oder Kundendaten eintragen.</p>
+    <div class="feld"><label for="f-frist">Frist (freiwillig)</label><input id="f-frist" type="date"></div>
+    <button id="f-frist-weg" type="button" class="knopf leise klein-knopf">Frist leeren</button>
+    <p id="f-meldung" class="meldung versteckt" role="alert"></p>
+    <button id="f-speichern" type="button" class="knopf">Auftrag anlegen</button>
+  </section>
+
+  <!-- Mein Bereich -->
+  <section id="s-ich" class="seite versteckt">
+    <div class="zeile"><span><span id="ich-avatar" class="avatar"></span> <b id="ich-name"></b></span><span id="ich-rolle" class="r"></span></div>
+    <p class="leise klein">Anmeldename: <b id="ich-anmeldename"></b></p>
+    <h3>Mitteilungen</h3>
+    <p id="ich-push-status" class="klein"></p>
+    <label class="schalter"><input id="ich-push-an" type="checkbox"><span>Mitteilungen für mich an</span></label>
+    <button id="ich-einrichten" type="button" class="knopf">Mitteilungen auf diesem Gerät einrichten</button>
+    <button id="ich-test" type="button" class="knopf leise">Test-Mitteilung schicken</button>
+    <div id="ich-chef" class="stapel versteckt">
+      <h3>Chef</h3>
+      <button id="ich-leute" type="button" class="knopf leise">Leute verwalten</button>
+      <button id="ich-archiv" type="button" class="knopf leise">Archiv</button>
+    </div>
+    <h3>Abmelden</h3>
+    <button id="ich-abmelden" type="button" class="knopf leise">Abmelden</button>
+    <button id="ich-alle-abmelden" type="button" class="knopf leise">Auf allen Geräten abmelden</button>
+    <p class="leise klein">„Auf allen Geräten abmelden“, wenn ein Handy verloren ging. Mitteilungen gehen dann an kein Gerät mehr, bis du dich neu anmeldest.</p>
+  </section>
+
+  <!-- Leute (nur Chef) -->
+  <section id="s-leute" class="seite versteckt">
+    <div id="leute-liste" class="stapel-eng"></div>
+
+    <div id="link-box" class="hinweis versteckt">
+      <p><b id="link-titel"></b></p>
+      <input id="link-text" type="text" readonly>
+      <p id="link-info" class="klein leise"></p>
+      <a id="link-whatsapp" class="knopf" href="#" target="_blank" rel="noopener noreferrer">Per WhatsApp senden</a>
+      <button id="link-kopieren" type="button" class="knopf leise">Link kopieren</button>
+    </div>
+
+    <h3>Neue Person einladen</h3>
+    <div class="feld"><label for="n-name">Name</label><input id="n-name" type="text" maxlength="40" placeholder="z. B. Alp" autocomplete="off"></div>
+    <p class="leise klein">Den Anmeldenamen wählt die Person selbst, wenn sie die Einladung annimmt.</p>
+    <div class="feld"><label for="n-nummer">Handynummer (freiwillig, nur für WhatsApp)</label><input id="n-nummer" type="tel" maxlength="20" placeholder="z. B. 0171 1234567" autocomplete="off"></div>
+    <p class="leise klein">Die Handynummer wird nicht gespeichert.</p>
+    <p id="n-meldung" class="meldung versteckt" role="alert"></p>
+    <button id="n-knopf" type="button" class="knopf">Einladungslink erzeugen</button>
+
+    <h3>Einstellungen</h3>
+    <label class="schalter"><input id="e-anlegen" type="checkbox"><span>Mitarbeiter dürfen Aufträge anlegen</span></label>
+    <div class="feld"><label for="e-push">Mitteilungen gehen an</label>
+      <select id="e-push">
+        <option value="nur_chef">nur Chefs (Testphase)</option>
+        <option value="alle">alle</option>
+        <option value="aus">niemanden (aus)</option>
+      </select>
+    </div>
+    <div class="feld"><label for="e-erinnerung">Erinnerung vor der Frist an</label>
+      <select id="e-erinnerung">
+        <option value="dran_und_chef">wer dran ist + Chefs (freie: alle)</option>
+        <option value="alle">alle</option>
+      </select>
+    </div>
+    <h3>Protokoll</h3>
+    <p class="leise klein">Wer hat wann für wen einen Link erzeugt, gesperrt oder die Rolle geändert (letzte 30).</p>
+    <div id="protokoll" class="stapel-eng"></div>
+    <p class="leise klein">Erinnerungen kommen um 7 Uhr: 2 Tage vor der Frist und am Fristtag (je höchstens einmal; fällt ein Tag aus, wird einen Tag nachgeholt).</p>
+  </section>
+
+  <!-- Archiv (nur Chef) -->
+  <section id="s-archiv" class="seite versteckt">
+    <p class="leise klein">Archivierte Aufträge sieht nur der Chef. Nichts wird gelöscht.</p>
+    <div id="archiv-liste" class="stapel"></div>
+  </section>
+</main>
+
+<div id="toast" class="toast versteckt" role="status" aria-live="polite"></div>
+<script src="app.js?v=1"></script>
+</body>
+</html>

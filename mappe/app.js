@@ -1,0 +1,1481 @@
+"use strict";
+// Bayrak Auftragsmappe – Seite (PWA). Plan: entwurf\PLAN.md Abschnitt 6.
+// Sicherheit: nur textContent/createElement, nie innerHTML mit Daten. Keine Fremd-Skripte.
+// Mock-Modus (nur localhost + ?mock=1): lädt mock.js statt den Server zu fragen.
+(function () {
+  // Schutz gegen Clickjacking: in einem fremden Rahmen (iframe) nichts anzeigen und nichts tun
+  if (window.top !== window.self) {
+    document.documentElement.classList.add("im-rahmen");
+    try { document.body.textContent = ""; } catch (e) { /* egal */ }
+    return;
+  }
+  var API = "https://tieypqqmdpzpxzxottik.supabase.co/functions/v1/mappe";
+  var SEITE = location.origin + location.pathname.replace(/index\.html$/, "");
+  var MOCK = (location.hostname === "localhost" || location.hostname === "127.0.0.1") && /[?&]mock=1(&|$)/.test(location.search);
+
+  var K_SITZUNG = "mappe_sitzung";
+  var K_ANMELDENAME = "mappe_anmeldename";
+  var K_ANSICHT = "mappe_ansicht";
+  var K_REITER = "mappe_reiter";
+  var K_EINLADUNG = "mappe_einladung";      // sessionStorage
+  var K_EINR_GEZEIGT = "mappe_einr_gezeigt"; // sessionStorage
+
+  var $ = function (id) { return document.getElementById(id); };
+  function el(tag, klasse, text) {
+    var e = document.createElement(tag);
+    if (klasse) e.className = klasse;
+    if (text !== undefined && text !== null) e.textContent = String(text);
+    return e;
+  }
+  function lsLesen(k) { try { return localStorage.getItem(k) || ""; } catch (e) { return ""; } }
+  function lsSetzen(k, v) { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch (e) { /* egal */ } }
+  function ssLesen(k) { try { return sessionStorage.getItem(k) || ""; } catch (e) { return ""; } }
+  function ssSetzen(k, v) { try { if (v) sessionStorage.setItem(k, v); else sessionStorage.removeItem(k); } catch (e) { /* egal */ } }
+
+  // ---------------- Zustand ----------------
+  var z = {
+    sitzung: lsLesen(K_SITZUNG),
+    ich: null,              // Antwort von "ich"
+    liste: [],
+    heute: heuteLokal(),
+    namen: {},              // konto_id -> Name
+    darfAnlegen: false,
+    ansicht: lsLesen(K_ANSICHT) || "liste",
+    reiter: lsLesen(K_REITER) || "alle",
+    woche: 0,
+    seite: "laden",
+    auftrag: null,          // offener Auftrag (Antwort "auftrag")
+    formularId: null,       // null = neu, sonst id
+    einladung: "",          // Token aus #e=
+    oeffneId: null,         // aus #a=17 oder Mitteilung
+    pushStatus: "unbekannt",
+    beschaeftigt: false,
+    zuletztGeladen: 0,
+    leisteWeg: false,       // Push-Leiste bis zum nächsten Start weggeklickt
+    leute: []
+  };
+
+  // ---------------- Datum ----------------
+  function heuteLokal() {
+    var d = new Date();
+    return d.getFullYear() + "-" + zwei(d.getMonth() + 1) + "-" + zwei(d.getDate());
+  }
+  function zwei(n) { return (n < 10 ? "0" : "") + n; }
+  function alsDatum(iso) { // "2026-12-04" -> Date (12 Uhr UTC, damit keine Zeitzonen-Sprünge)
+    var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || "");
+    return m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], 12)) : null;
+  }
+  function alsIso(d) { return d.toISOString().slice(0, 10); }
+  function plusTage(iso, n) { var d = alsDatum(iso); d.setUTCDate(d.getUTCDate() + n); return alsIso(d); }
+  var WT = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"];
+  function tagText(iso) { var d = alsDatum(iso); return d ? WT[d.getUTCDay()] + " " + zwei(d.getUTCDate()) + "." + zwei(d.getUTCMonth() + 1) + "." : ""; }
+  function kurzText(iso) { var d = alsDatum(iso); return d ? zwei(d.getUTCDate()) + "." + zwei(d.getUTCMonth() + 1) + "." : ""; }
+  function zeitraumText(v, b) { return !v ? "" : (!b || b === v ? tagText(v) : tagText(v) + " – " + tagText(b)); }
+  function zeitpunktText(ts) { // Zeitstempel -> "Mo 30.11. 08:12"
+    var d = new Date(ts);
+    if (isNaN(d.getTime())) return "";
+    var iso = d.getFullYear() + "-" + zwei(d.getMonth() + 1) + "-" + zwei(d.getDate());
+    return tagText(iso) + " " + zwei(d.getHours()) + ":" + zwei(d.getMinutes());
+  }
+  function zeitpunktTag(ts) { var d = new Date(ts); return isNaN(d.getTime()) ? "" : d.getFullYear() + "-" + zwei(d.getMonth() + 1) + "-" + zwei(d.getDate()); }
+  function montag(iso) { var d = alsDatum(iso); var wt = (d.getUTCDay() + 6) % 7; d.setUTCDate(d.getUTCDate() - wt); return alsIso(d); }
+  function kalenderwoche(iso) {
+    var d = alsDatum(iso);
+    var wt = (d.getUTCDay() + 6) % 7;
+    d.setUTCDate(d.getUTCDate() - wt + 3);
+    var jan4 = new Date(Date.UTC(d.getUTCFullYear(), 0, 4, 12));
+    return 1 + Math.round(((d - jan4) / 86400000 - 3 + ((jan4.getUTCDay() + 6) % 7)) / 7);
+  }
+
+  // ---------------- Hilfen ----------------
+  function kuerzel(name) {
+    var t = String(name || "?").trim().split(/\s+/);
+    if (t.length > 1) return (t[0].charAt(0) + t[t.length - 1].charAt(0)).toUpperCase();
+    return t[0].slice(0, 2).toUpperCase();
+  }
+  function avatar(name) { var a = el("span", "avatar", kuerzel(name)); a.title = name || ""; return a; }
+  function nameVon(id) { return (id && z.namen[id]) || (id ? "Unbekannt" : ""); }
+  function ichBinChef() { return !!(z.ich && z.ich.konto && z.ich.konto.rolle === "chef"); }
+  function meineId() { return z.ich && z.ich.konto ? z.ich.konto.id : null; }
+
+  var toastUhr = null;
+  function toast(text) {
+    var t = $("toast");
+    t.textContent = text;
+    t.classList.remove("versteckt");
+    clearTimeout(toastUhr);
+    toastUhr = setTimeout(function () { t.classList.add("versteckt"); }, 3800);
+  }
+  function meldung(id, text) {
+    var m = $(id);
+    m.textContent = text || "";
+    m.classList.toggle("versteckt", !text);
+  }
+
+  // ---------------- Server ----------------
+  // Antwort: {ok, status, daten}. Netzfehler -> Error mit .netz
+  function api(aktion, daten) {
+    var k = Object.assign({ aktion: aktion }, daten || {});
+    if (z.sitzung && k.sitzung === undefined) k.sitzung = z.sitzung;
+    if (MOCK) return window.MappeMock.api(k);
+    return fetch(API, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(k),
+      cache: "no-store",
+      credentials: "omit",
+      referrerPolicy: "no-referrer"
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) {
+        return { ok: r.ok, status: r.status, daten: j || {} };
+      });
+    }, function () {
+      var e = new Error("Keine Internetverbindung. Bitte Empfang prüfen und nochmal versuchen.");
+      e.netz = true;
+      throw e;
+    });
+  }
+
+  // wie api(), aber: Netzleiste setzen, abgelaufene Sitzung -> zur Anmeldung
+  function rufe(aktion, daten) {
+    return api(aktion, daten).then(function (a) {
+      netzLeiste(false);
+      if (a.status === 401 && a.daten.art === "sitzung") {
+        lokalAbmelden("Du wurdest abgemeldet. Bitte neu anmelden.");
+        var e = new Error("abgemeldet");
+        e.abgemeldet = true;
+        throw e;
+      }
+      return a;
+    }, function (e) {
+      if (e && e.netz) netzLeiste(true);
+      throw e;
+    });
+  }
+
+  function netzLeiste(an) { $("leiste-netz").classList.toggle("versteckt", !an); }
+
+  // ---------------- Seiten ----------------
+  var SEITEN = ["laden", "fehler", "anmelden", "einladung", "safari", "einrichtung", "mappe", "auftrag", "formular", "ich", "leute", "archiv"];
+  // Unterseiten bekommen einen echten Verlaufseintrag -> Zurück-Taste/Wischgeste geht eine Seite zurück
+  // (Leute/Archiv -> Mein Bereich, Bearbeiten -> Auftrag, Auftrag -> Mappe).
+  function zeige(name, verlauf) {
+    SEITEN.forEach(function (s) { $("s-" + s).classList.toggle("versteckt", s !== name); });
+    z.seite = name;
+    if (verlauf) {
+      try { history.pushState(Object.assign({ mappe: name }, verlauf), ""); } catch (e) { /* egal */ }
+    }
+    $("plus").classList.toggle("versteckt", !(name === "mappe" && z.darfAnlegen));
+    kopfSetzen();
+    pushLeiste();
+    window.scrollTo(0, 0);
+  }
+
+  function zurueck() {
+    if (history.state && history.state.mappe) { history.back(); return; }
+    zeigeMappe();
+  }
+  function zeigeMappe() {
+    z.auftrag = null;
+    zeige("mappe");
+    mappeZeichnen();
+  }
+  window.addEventListener("popstate", function (ev) {
+    if (!z.sitzung || !z.ich) return;
+    var st = ev.state || {};
+    if (st.mappe === "auftrag" && st.id) auftragOeffnen(st.id, true);
+    else if (st.mappe === "ich") ichZeigen(true);
+    else if (st.mappe === "leute") leuteZeigen(true);
+    else if (st.mappe === "archiv") archivZeigen(true);
+    else if (st.mappe === "einrichtung") einrichtungZeigen(true);
+    else zeigeMappe();
+  });
+
+  function kopfSetzen() {
+    var s = z.seite;
+    var sichtbar = ["mappe", "auftrag", "formular", "ich", "leute", "archiv"].indexOf(s) >= 0;
+    $("kopf").classList.toggle("versteckt", !sichtbar);
+    $("zurueck").classList.toggle("versteckt", s === "mappe");
+    var ich = $("kopf-ich");
+    ich.classList.toggle("versteckt", s !== "mappe" || !z.ich);
+    if (z.ich) ich.textContent = kuerzel(z.ich.konto.name);
+    var t = "Auftragsmappe", u = "";
+    if (s === "mappe") {
+      if (z.ansicht === "woche") {
+        var mo = plusTage(montag(z.heute), z.woche * 7);
+        t = "Woche " + kalenderwoche(mo);
+        u = kurzText(mo) + " – " + kurzText(plusTage(mo, 6)) + " · wer macht wann was";
+      } else {
+        u = kopfZahlen();
+        if (z.ansicht === "tafel") u = "Tafel · " + u;
+      }
+    } else if (s === "auftrag" && z.auftrag) {
+      t = z.auftrag.ort; u = z.auftrag.titel;
+    } else if (s === "formular") {
+      t = z.formularId ? "Auftrag bearbeiten" : "Neuer Auftrag";
+      u = ichBinChef() ? "nur Chef" : "";
+    } else if (s === "ich") {
+      t = "Mein Bereich"; u = z.ich ? z.ich.konto.name : "";
+    } else if (s === "leute") {
+      t = "Leute"; u = "nur du als Chef siehst das";
+    } else if (s === "archiv") {
+      t = "Archiv"; u = "nur Chef";
+    }
+    $("kopf-titel").textContent = t;
+    $("kopf-unter").textContent = u;
+  }
+
+  function kopfZahlen() {
+    var offen = 0, faellig = 0;
+    var sonntag = plusTage(montag(z.heute), 6);
+    z.liste.forEach(function (a) {
+      if (a.status === "erledigt") return;
+      offen++;
+      if (a.frist && a.frist <= sonntag) faellig++;
+    });
+    return offen + " offen · " + faellig + " diese Woche fällig";
+  }
+
+  // ---------------- Farben + Sortierung ----------------
+  function farbe(a) {
+    if (a.status === "erledigt") return "gruen";
+    if (a.frist && a.frist <= plusTage(z.heute, 2)) return "rot";
+    if (a.status === "dran") return "gelb";
+    return "blau";
+  }
+  var RANG = { rot: 0, gelb: 1, blau: 2, gruen: 3 };
+  function vergleich(a, b) {
+    var fa = farbe(a), fb = farbe(b);
+    if (fa !== fb) return RANG[fa] - RANG[fb];
+    if (fa === "gruen") return String(b.erledigt_am || "").localeCompare(String(a.erledigt_am || ""));
+    var xa = a.frist || "9999", xb = b.frist || "9999";
+    if (xa !== xb) return xa < xb ? -1 : 1;
+    if (fa === "gelb") { var pa = a.plan_von || "", pb = b.plan_von || ""; if (pa !== pb) return pa < pb ? -1 : 1; }
+    return b.id - a.id;
+  }
+  function erledigtKuerzlich(a) { // in "Alle" und auf der Tafel nur die letzten 14 Tage
+    return a.status === "erledigt" && zeitpunktTag(a.erledigt_am) >= plusTage(z.heute, -14);
+  }
+
+  function fristPille(a, gross) {
+    if (!a.frist) return null;
+    var f = farbe(a);
+    var text;
+    if (a.status !== "erledigt" && a.frist < z.heute) text = "Frist überfällig (" + tagText(a.frist) + ")";
+    else if (a.status !== "erledigt" && a.frist === z.heute) text = "Frist heute";
+    else text = "Frist " + (gross ? tagText(a.frist) : kurzText(a.frist));
+    // Frist neutral grau, nur rot wenn knapp/überfällig – nie in der Gelb-Optik von „ist dran“
+    return el("span", "pill " + (f === "rot" ? "p-rot" : "p-grau"), text);
+  }
+
+  // ---------------- Karten ----------------
+  function karte(a) {
+    var f = farbe(a);
+    var k = el("button", "karte " + f);
+    k.type = "button";
+    k.appendChild(el("span", "titel", a.ort + " · " + a.titel));
+    var m = el("div", "meta");
+    if (a.status === "erledigt") {
+      m.appendChild(el("span", "pill p-gruen", "erledigt " + kurzText(zeitpunktTag(a.erledigt_am))));
+      if (a.erledigt_von) { m.appendChild(avatar(nameVon(a.erledigt_von))); m.appendChild(document.createTextNode(nameVon(a.erledigt_von))); }
+    } else if (a.status === "dran") {
+      if (f === "rot") m.appendChild(fristPille(a));
+      else m.appendChild(el("span", "pill p-gelb", "geplant " + zeitraumText(a.plan_von, a.plan_bis)));
+      m.appendChild(avatar(nameVon(a.dran_konto)));
+      m.appendChild(el("span", "umbruch", nameVon(a.dran_konto) + " ist dran" + (f === "rot" ? " · geplant " + zeitraumText(a.plan_von, a.plan_bis) : "")));
+    } else {
+      if (f === "rot") { m.appendChild(fristPille(a)); m.appendChild(el("span", "pill p-blau", "frei")); }
+      else m.appendChild(el("span", "pill p-blau", "frei"));
+      var teile = [];
+      if (f !== "rot") teile.push(a.frist ? "Frist " + kurzText(a.frist) : "ohne Frist");
+      if (a.kommentare) teile.push(a.kommentare + (a.kommentare === 1 ? " Kommentar" : " Kommentare"));
+      if (teile.length) m.appendChild(document.createTextNode(teile.join(" · ")));
+    }
+    if (a.status !== "frei" && a.kommentare) m.appendChild(document.createTextNode(" · " + a.kommentare + (a.kommentare === 1 ? " Kommentar" : " Kommentare")));
+    k.appendChild(m);
+    k.addEventListener("click", function () { auftragOeffnen(a.id); });
+    return k;
+  }
+
+  function miniKarte(a) {
+    var f = farbe(a);
+    var k = el("button", "mini " + f);
+    k.type = "button";
+    k.appendChild(document.createTextNode(a.ort + " · " + a.titel));
+    var zeile = "";
+    if (a.status === "frei") zeile = a.frist ? "Frist " + kurzText(a.frist) : "";
+    else if (a.status === "dran") zeile = nameVon(a.dran_konto) + " · " + WT[alsDatum(a.plan_von).getUTCDay()];
+    else zeile = nameVon(a.erledigt_von);
+    if (zeile) { k.appendChild(el("br")); k.appendChild(el("b", null, zeile)); }
+    k.addEventListener("click", function () { auftragOeffnen(a.id); });
+    return k;
+  }
+
+  // ---------------- Mappe zeichnen ----------------
+  function mappeZeichnen() {
+    document.querySelectorAll(".um").forEach(function (b) { b.classList.toggle("an", b.dataset.ansicht === z.ansicht); });
+    document.querySelectorAll(".tab[data-reiter]").forEach(function (b) { b.classList.toggle("an", b.dataset.reiter === z.reiter); });
+    $("v-liste").classList.toggle("versteckt", z.ansicht !== "liste");
+    $("v-tafel").classList.toggle("versteckt", z.ansicht !== "tafel");
+    $("v-woche").classList.toggle("versteckt", z.ansicht !== "woche");
+    if (z.ansicht === "liste") listeZeichnen();
+    else if (z.ansicht === "tafel") tafelZeichnen();
+    else wocheZeichnen();
+    $("plus").classList.toggle("versteckt", !(z.seite === "mappe" && z.darfAnlegen));
+    kopfSetzen();
+  }
+
+  function listeZeichnen() {
+    var ich = meineId();
+    var l = z.liste.filter(function (a) {
+      if (z.reiter === "meine") return a.status === "dran" && a.dran_konto === ich;
+      if (z.reiter === "frei") return a.status === "frei";
+      if (z.reiter === "arbeit") return a.status === "dran";
+      if (z.reiter === "erledigt") return a.status === "erledigt";
+      return a.status !== "erledigt" || erledigtKuerzlich(a);
+    }).sort(vergleich);
+    var box = $("liste");
+    box.textContent = "";
+    if (!l.length) {
+      box.appendChild(el("div", "leer", z.reiter === "meine" ? "Du hast gerade nichts übernommen." :
+        z.reiter === "frei" ? "Kein freier Auftrag." : z.reiter === "arbeit" ? "Gerade ist nichts in Arbeit." : z.reiter === "erledigt" ? "Noch nichts erledigt." : "Noch keine Aufträge."));
+      return;
+    }
+    l.forEach(function (a) { box.appendChild(karte(a)); });
+  }
+
+  function tafelZeichnen() {
+    var spalten = { frei: $("tafel-frei"), dran: $("tafel-dran"), fertig: $("tafel-fertig") };
+    Object.keys(spalten).forEach(function (k) { spalten[k].textContent = ""; });
+    z.liste.slice().sort(vergleich).forEach(function (a) {
+      if (a.status === "frei") spalten.frei.appendChild(miniKarte(a));
+      else if (a.status === "dran") spalten.dran.appendChild(miniKarte(a));
+      else if (erledigtKuerzlich(a)) spalten.fertig.appendChild(miniKarte(a));
+    });
+    Object.keys(spalten).forEach(function (k) {
+      if (!spalten[k].childNodes.length) spalten[k].appendChild(el("div", "leise klein", "–"));
+    });
+  }
+
+  function wocheZeichnen() {
+    var box = $("woche");
+    box.textContent = "";
+    var mo = plusTage(montag(z.heute), z.woche * 7);
+    for (var i = 0; i < 7; i++) {
+      var tag = plusTage(mo, i);
+      var zeile = el("div", "tag" + (tag === z.heute ? " heute" : ""));
+      zeile.appendChild(el("span", "tag-name", tagText(tag)));
+      var rechts = el("div", "tag-eintraege");
+      var hatFrist = false;
+      z.liste.forEach(function (a) {
+        if (a.status !== "erledigt" && a.frist === tag) {
+          hatFrist = true;
+          rechts.appendChild(eintrag(a, "Frist " + a.ort + " · " + a.titel, true));
+        }
+      });
+      z.liste.forEach(function (a) {
+        if (a.status !== "frei" && a.plan_von && a.plan_von <= tag && a.plan_bis >= tag) {
+          var wer = a.status === "erledigt" ? "✓ " + nameVon(a.erledigt_von || a.dran_konto) : nameVon(a.dran_konto);
+          rechts.appendChild(eintrag(a, a.ort + " · " + a.titel + " · " + wer, false));
+        }
+      });
+      if (!rechts.childNodes.length) rechts.appendChild(el("span", null, "–"));
+      if (hatFrist) zeile.classList.add("frist");
+      zeile.appendChild(rechts);
+      box.appendChild(zeile);
+    }
+    $("woche-heute").classList.toggle("an", z.woche === 0);
+  }
+  function eintrag(a, text, istFrist) {
+    var b = el("button", "eintrag" + (istFrist ? " frist" : ""), text);
+    b.type = "button";
+    b.addEventListener("click", function () { auftragOeffnen(a.id); });
+    return b;
+  }
+
+  // ---------------- Laden ----------------
+  function listeLaden(still) {
+    return rufe("liste").then(function (a) {
+      if (!a.ok) { if (!still) toast(a.daten.fehler || "Liste konnte nicht geladen werden."); return false; }
+      z.liste = a.daten.auftraege || [];
+      z.heute = a.daten.heute || heuteLokal();
+      z.namen = {};
+      (a.daten.konten || []).forEach(function (k) { z.namen[k.id] = k.name; });
+      z.darfAnlegen = !!a.daten.darf_anlegen;
+      z.zuletztGeladen = Date.now();
+      if (z.seite === "mappe") mappeZeichnen();
+      return true;
+    }).catch(function (e) {
+      if (!e.abgemeldet && !still) toast(e.message);
+      return false;
+    });
+  }
+
+  function mappeStarten() {
+    zeige("laden");
+    return aktuellesAbo().then(function (abo) {
+      return rufe("ich", abo ? { endpoint: abo.endpoint } : {});
+    }).then(function (a) {
+      if (!a.ok) throw new Error(a.daten.fehler || ("Fehler " + a.status));
+      z.ich = a.daten;
+      z.darfAnlegen = !!a.daten.darf_anlegen;
+      lsSetzen(K_ANMELDENAME, a.daten.konto.anmeldename);
+      return listeLaden();
+    }).then(function () {
+      zeigeMappe();
+      pushPruefen(true);
+      if (z.oeffneId) { var id = z.oeffneId; z.oeffneId = null; auftragOeffnen(id); }
+      return true;
+    }).catch(function (e) {
+      if (e.abgemeldet) return;
+      fehlerSeite(e.message || "Unbekannter Fehler.", mappeStarten);
+    });
+  }
+
+  var nochmal = null;
+  function fehlerSeite(text, wiederholen) {
+    $("fehler-text").textContent = text;
+    nochmal = wiederholen || null;
+    $("fehler-neu").classList.toggle("versteckt", !nochmal);
+    zeige("fehler");
+  }
+
+  function lokalAbmelden(hinweis) {
+    z.sitzung = "";
+    z.ich = null;
+    z.liste = [];
+    lsSetzen(K_SITZUNG, "");
+    anmeldenZeigen(hinweis);
+  }
+
+  // ---------------- Anmelden ----------------
+  function anmeldenZeigen(hinweis) {
+    meldung("an-meldung", "");
+    var h = $("anmelden-hinweis");
+    var g = geraet();
+    var text = hinweis || "";
+    if (!text && g.ios && g.standalone) text = "Willkommen in der Mappe-App! Bitte hier einmal neu anmelden. Deinen Anmeldenamen findest du in der Einladung.";
+    h.textContent = text;
+    h.classList.toggle("versteckt", !text);
+    if (!$("an-name").value) $("an-name").value = lsLesen(K_ANMELDENAME);
+    $("an-pw").value = "";
+    zeige("anmelden");
+  }
+
+  function anmelden() {
+    if (z.beschaeftigt) return;
+    var name = $("an-name").value.trim().toLowerCase();
+    var pw = $("an-pw").value;
+    if (!name || !pw) { meldung("an-meldung", "Bitte Anmeldename und Passwort eingeben."); return; }
+    z.beschaeftigt = true;
+    $("an-knopf").disabled = true;
+    $("an-knopf").textContent = "Wird geprüft …";
+    meldung("an-meldung", "");
+    api("anmelden", { anmeldename: name, passwort: pw, geraet: geraetName(), sitzung: null }).then(function (a) {
+      if (!a.ok) { meldung("an-meldung", a.daten.fehler || ("Anmeldung fehlgeschlagen (Fehler " + a.status + ").")); return; }
+      z.sitzung = a.daten.sitzung;
+      lsSetzen(K_SITZUNG, z.sitzung);
+      lsSetzen(K_ANMELDENAME, name);
+      $("an-pw").value = "";
+      return mappeStarten().then(function () { einrichtungEinmal(); });
+    }).catch(function (e) {
+      meldung("an-meldung", e.message);
+    }).then(function () {
+      z.beschaeftigt = false;
+      $("an-knopf").disabled = false;
+      $("an-knopf").textContent = "Anmelden";
+    });
+  }
+
+  // ---------------- Einladung ----------------
+  var einladungDaten = null;
+  function einladungStarten() {
+    var g = geraet();
+    if (g.ios && g.fremd && ssLesen("mappe_safari_trotzdem") !== "1") { zeige("safari"); return; }
+    zeige("laden");
+    api("einladung_pruefen", { token: z.einladung, sitzung: null }).then(function (a) {
+      if (!a.ok) {
+        ssSetzen(K_EINLADUNG, "");
+        z.einladung = "";
+        fehlerSeite(a.daten.fehler || "Dieser Link ist ungültig.", null);
+        return;
+      }
+      einladungDaten = a.daten;
+      var pwLink = a.daten.art === "passwort";
+      $("ein-titel").textContent = pwLink ? "Neues Passwort, " + vorname(a.daten.name) : "Willkommen, " + vorname(a.daten.name);
+      $("ein-unter").textContent = pwLink ? "Leg ein neues Passwort fest. Alte Anmeldungen auf anderen Geräten werden dabei beendet."
+        : a.daten.von + " hat dich zur Auftragsmappe eingeladen.";
+      // Einladung: Anmeldename selbst wählen; Passwort-Link: bisheriger Name wird nur angezeigt
+      $("ein-anmeldename").textContent = a.daten.anmeldename || "";
+      $("ein-anm-feld").classList.toggle("versteckt", pwLink);
+      $("ein-anm-box").classList.toggle("versteckt", !pwLink);
+      $("ein-anm").value = "";
+      $("ein-knopf").textContent = pwLink ? "Passwort speichern" : "Beitreten";
+      $("ein-pw1").value = ""; $("ein-pw2").value = "";
+      meldung("ein-meldung", "");
+      zeige("einladung");
+    }).catch(function (e) {
+      fehlerSeite(e.message, einladungStarten);
+    });
+  }
+  function vorname(n) { return String(n || "").split(" ")[0]; }
+
+  // gleiche Regeln wie Server/SQL (mappe_anmeldename_art) – Rückgabe Fehlertext oder ""
+  function anmeldenameFehler(anm, anzeigename) {
+    if (!/^[a-z0-9._-]{6,30}$/.test(anm)) return "Anmeldename: 6 bis 30 Zeichen, nur kleine Buchstaben a–z, Ziffern, Punkt, Bindestrich, Unterstrich.";
+    var kern = anm.replace(/[._-]/g, "");
+    var klein = String(anzeigename).toLowerCase();
+    var ae = klein.replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/ß/g, "ss");
+    var a = klein.replace(/ä/g, "a").replace(/ö/g, "o").replace(/ü/g, "u").replace(/ß/g, "s");
+    var nur = function (t) { return t.replace(/[^a-z0-9]/g, ""); };
+    var woerter = [nur(ae.trim().split(" ")[0]), nur(a.trim().split(" ")[0]), nur(ae), nur(a)];
+    for (var i = 0; i < woerter.length; i++) {
+      var w = woerter[i];
+      if (w && (kern === w || new RegExp("^" + w + "[0-9]{1,2}$").test(kern))) {
+        return "Bitte nicht nur deinen Vornamen (oder Vorname + 1–2 Ziffern) nehmen, z. B. " + (woerter[0] || "alp") + ".b29.";
+      }
+    }
+    return "";
+  }
+
+  function einladungAnnehmen() {
+    if (z.beschaeftigt) return;
+    var p1 = $("ein-pw1").value, p2 = $("ein-pw2").value;
+    var pwLink = einladungDaten && einladungDaten.art === "passwort";
+    var anm = $("ein-anm").value.trim().toLowerCase();
+    if (!pwLink) {
+      var fa = anmeldenameFehler(anm, (einladungDaten && einladungDaten.name) || "");
+      if (fa) { meldung("ein-meldung", fa); return; }
+    }
+    if (p1.length < 8) { meldung("ein-meldung", "Das Passwort muss mindestens 8 Zeichen haben."); return; }
+    if (p1 !== p2) { meldung("ein-meldung", "Die beiden Passwörter sind nicht gleich."); return; }
+    z.beschaeftigt = true;
+    $("ein-knopf").disabled = true;
+    meldung("ein-meldung", "");
+    api("einladung_einloesen", { token: z.einladung, anmeldename: pwLink ? null : anm, passwort: p1, geraet: geraetName(), sitzung: null }).then(function (a) {
+      if (!a.ok) { meldung("ein-meldung", a.daten.fehler || ("Hat nicht geklappt (Fehler " + a.status + ").")); return; }
+      ssSetzen(K_EINLADUNG, "");
+      z.einladung = "";
+      z.sitzung = a.daten.sitzung;
+      lsSetzen(K_SITZUNG, z.sitzung);
+      lsSetzen(K_ANMELDENAME, a.daten.anmeldename);
+      $("ein-pw1").value = ""; $("ein-pw2").value = "";
+      return mappeStarten().then(function () { toast("Willkommen in der Mappe!"); einrichtungEinmal(true); });
+    }).catch(function (e) {
+      meldung("ein-meldung", e.message);
+    }).then(function () {
+      z.beschaeftigt = false;
+      $("ein-knopf").disabled = false;
+    });
+  }
+
+  // ---------------- Gerät + Mitteilungen ----------------
+  function geraet() {
+    var ua = navigator.userAgent || "";
+    var ios = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    var standalone = (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) || navigator.standalone === true;
+    return {
+      ios: ios,
+      android: /Android/.test(ua),
+      standalone: !!standalone,
+      fremd: ios && /CriOS|FxiOS|EdgiOS|OPiOS|GSA\/|FBAN|FBAV|Instagram|WhatsApp|Line\//.test(ua),
+      push: "serviceWorker" in navigator && "PushManager" in window && "Notification" in window
+    };
+  }
+  function geraetName() {
+    var g = geraet();
+    var n = g.ios ? (/iPad/.test(navigator.userAgent) ? "iPad" : "iPhone") : g.android ? "Android" : /Windows/.test(navigator.userAgent) ? "Windows" : "Computer";
+    return n + (g.standalone ? " (App)" : " (Browser)");
+  }
+
+  function b64urlZuBytes(t) {
+    var s = atob(t.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((t.length + 3) % 4));
+    var b = new Uint8Array(s.length);
+    for (var i = 0; i < s.length; i++) b[i] = s.charCodeAt(i);
+    return b;
+  }
+  function gleicheBytes(a, b) {
+    if (!a || !b || a.length !== b.length) return false;
+    for (var i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+    return true;
+  }
+
+  function swRegistrierung() {
+    if (!("serviceWorker" in navigator)) return Promise.resolve(null);
+    return navigator.serviceWorker.getRegistration().then(function (r) { return r || null; }).catch(function () { return null; });
+  }
+  function aktuellesAbo() {
+    if (MOCK || !geraet().push) return Promise.resolve(null);
+    return swRegistrierung().then(function (reg) {
+      return reg ? reg.pushManager.getSubscription() : null;
+    }).catch(function () { return null; });
+  }
+
+  function aboMelden(sub) {
+    var j = sub.toJSON();
+    return rufe("push_abo", { endpoint: j.endpoint, keys: { p256dh: j.keys.p256dh, auth: j.keys.auth } }).then(function (a) {
+      if (!a.ok) throw new Error(a.daten.fehler || "Mitteilungen konnten nicht eingerichtet werden.");
+      return a;
+    });
+  }
+
+  // serviceWorker.ready mit Zeitlimit: hängt er (Privatmodus, gesperrt), gilt "geht nicht"
+  function swBereit() {
+    return new Promise(function (ok, nein) {
+      var uhr = setTimeout(function () {
+        var e = new Error("Mitteilungen gehen in diesem Browser gerade nicht (Hintergrunddienst startet nicht).");
+        e.gehtNicht = true;
+        nein(e);
+      }, 5000);
+      navigator.serviceWorker.ready.then(function (reg) { clearTimeout(uhr); ok(reg); }, function (e) { clearTimeout(uhr); nein(e); });
+    });
+  }
+
+  // Abo holen; passt der Server-Schlüssel nicht (mehr), wird neu abonniert
+  function aboSicherstellen() {
+    if (!z.ich || !z.ich.vapid_public) return Promise.reject(new Error("Mitteilungen sind gerade nicht verfügbar."));
+    var schluessel = b64urlZuBytes(z.ich.vapid_public);
+    return swBereit().then(function (reg) {
+      return reg.pushManager.getSubscription().then(function (sub) {
+        if (sub && sub.options && sub.options.applicationServerKey &&
+            !gleicheBytes(new Uint8Array(sub.options.applicationServerKey), schluessel)) {
+          return sub.unsubscribe().then(function () { return null; });
+        }
+        return sub;
+      }).then(function (sub) {
+        return sub || reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: schluessel });
+      });
+    });
+  }
+
+  // Status: ok | installieren | erlauben | verweigert | kein_abo | geht_nicht | aus
+  function pushStatusErmitteln() {
+    if (MOCK) return Promise.resolve(window.MappeMock.pushStatus());
+    var g = geraet();
+    if (z.ich && z.ich.konto && !z.ich.konto.push_an) return Promise.resolve("aus");
+    if (z.ich && !z.ich.vapid_public) return Promise.resolve("server");
+    if (g.ios && !g.standalone) return Promise.resolve("installieren");
+    if (!g.push) return Promise.resolve("geht_nicht");
+    if (Notification.permission === "denied") return Promise.resolve("verweigert");
+    if (Notification.permission !== "granted") return Promise.resolve("erlauben");
+    return aktuellesAbo().then(function (sub) { return sub ? "ok" : "kein_abo"; });
+  }
+
+  // Beim Start: vorhandenes Abo still erneut melden (iOS verliert Abos manchmal), dann Leiste setzen
+  function pushPruefen(stillMelden) {
+    return pushStatusErmitteln().then(function (st) {
+      if (!MOCK && stillMelden && z.ich && typeof Notification !== "undefined" && Notification.permission === "granted" && st !== "installieren" && st !== "aus") {
+        return aboSicherstellen().then(aboMelden).then(function () { return "ok"; }, function (e) { return e && e.gehtNicht ? "geht_nicht" : st; });
+      }
+      return st;
+    }).then(function (st) {
+      z.pushStatus = st;
+      pushLeiste();
+      return st;
+    }).catch(function () { z.pushStatus = "unbekannt"; pushLeiste(); });
+  }
+
+  var LEISTE = {
+    installieren: ["Noch keine Mitteilungen auf diesem iPhone.", "Mitteilungen einrichten"],
+    erlauben: ["Mitteilungen sind noch aus.", "Mitteilungen einschalten"],
+    kein_abo: ["Mitteilungen sind auf diesem Gerät nicht eingerichtet.", "Mitteilungen einrichten"],
+    verweigert: ["Mitteilungen sind blockiert.", "Mitteilungen freigeben"],
+    geht_nicht: ["Dieser Browser kann keine Mitteilungen.", "Mehr dazu"],
+    server: ["Mitteilungen sind gerade nicht verfügbar.", "Mehr dazu"],
+    aus: ["Mitteilungen sind für dich ausgeschaltet.", "Mitteilungen einschalten"]
+  };
+  function pushLeiste() {
+    var l = LEISTE[z.pushStatus];
+    var sichtbar = !!l && !z.leisteWeg && !!z.ich && !!z.sitzung && (z.seite === "mappe" || z.seite === "auftrag");
+    $("leiste-push").classList.toggle("versteckt", !sichtbar);
+    if (l) { $("leiste-push-text").textContent = l[0]; $("leiste-push-knopf").textContent = l[1]; }
+  }
+  function pushLeisteGeklickt() {
+    if (z.pushStatus === "erlauben" || z.pushStatus === "kein_abo") { mitteilungenErlauben(); return; }
+    if (z.pushStatus === "aus") { ichZeigen(); return; }
+    if (z.pushStatus === "server") { einrichtungZeigen(); return; }
+    einrichtungZeigen();
+  }
+
+  function mitteilungenErlauben() {
+    if (MOCK) {
+      return window.MappeMock.pushErlauben().then(function () { return rufe("push_test"); }).then(function () {
+        toast("Mitteilungen sind an. Eine Test-Mitteilung ist unterwegs.");
+        return pushPruefen(false);
+      }).then(function () { if (z.seite === "einrichtung") einrichtungZeigen(true); });
+    }
+    var g = geraet();
+    if (!g.push) { toast("Dieser Browser kann keine Mitteilungen."); return Promise.resolve(); }
+    if (g.ios && !g.standalone) { einrichtungZeigen(); return Promise.resolve(); }
+    // requestPermission MUSS direkt im Tipp-Ereignis starten (iPhone)
+    var frage = Notification.requestPermission();
+    return Promise.resolve(frage).then(function (erlaubnis) {
+      if (erlaubnis !== "granted") {
+        z.pushStatus = erlaubnis === "denied" ? "verweigert" : "erlauben";
+        pushLeiste();
+        einrichtungZeigen();
+        return;
+      }
+      return aboSicherstellen().then(aboMelden).then(function () {
+        return rufe("push_test");
+      }).then(function (a) {
+        if (a.ok && a.daten.gesendet > 0) toast("Mitteilungen sind an. Eine Test-Mitteilung ist unterwegs.");
+        else toast("Mitteilungen eingerichtet. Die Test-Mitteilung kam nicht durch – bitte später nochmal testen.");
+        return pushPruefen(false);
+      }).then(function () { if (z.seite === "einrichtung") einrichtungZeigen(true); });
+    }).catch(function (e) {
+      if (e && e.gehtNicht) { z.pushStatus = "geht_nicht"; pushLeiste(); }
+      if (!e.abgemeldet) toast(e.message || "Mitteilungen konnten nicht eingerichtet werden.");
+    });
+  }
+
+  // ---------------- Einrichtung (je Gerät) ----------------
+  var installAufforderung = null;
+  window.addEventListener("beforeinstallprompt", function (e) {
+    e.preventDefault();
+    installAufforderung = e;
+    if (z.seite === "einrichtung") einrichtungZeigen(true);
+  });
+
+  function einrichtungEinmal(sofort) {
+    if (!sofort && ssLesen(K_EINR_GEZEIGT) === "1") return;
+    pushStatusErmitteln().then(function (st) {
+      if (st === "ok" || st === "aus" || st === "geht_nicht") return;
+      ssSetzen(K_EINR_GEZEIGT, "1");
+      einrichtungZeigen();
+    });
+  }
+
+  function schritt(nr, teile) {
+    var s = el("div", "schritt");
+    s.appendChild(el("span", "nr", nr));
+    var t = el("span");
+    teile.forEach(function (x) { t.appendChild(typeof x === "string" ? document.createTextNode(x) : x); });
+    s.appendChild(t);
+    return s;
+  }
+  function bild(datei, alt) {
+    var i = el("img", "anleitung-bild");
+    i.src = "bilder/" + datei + "?v=1";
+    i.alt = alt;
+    return i;
+  }
+  function fett(t) { return el("b", null, t); }
+
+  function einrichtungZeigen(ohneVerlauf) {
+    var box = $("einr-inhalt");
+    box.textContent = "";
+    var g = geraet();
+    var anm = (z.ich && z.ich.konto && z.ich.konto.anmeldename) || lsLesen(K_ANMELDENAME);
+    pushStatusErmitteln().then(function (st) {
+      z.pushStatus = st;
+      if (st === "ok") {
+        $("einr-titel").textContent = "Alles eingerichtet";
+        box.appendChild(el("p", null, "Mitteilungen kommen auf diesem Gerät an."));
+        var t = el("button", "knopf leise", "Test-Mitteilung schicken");
+        t.type = "button";
+        t.addEventListener("click", testMitteilung);
+        box.appendChild(t);
+      } else if (st === "installieren") {
+        $("einr-titel").textContent = "Noch 2 Schritte, dann kommen Nachrichten an";
+        box.appendChild(schritt(1, ["Die Seite muss in ", fett("Safari"), " offen sein. Unten rechts ein Kompass? Antippen → ", fett("„In Safari öffnen“"), "."]));
+        box.appendChild(bild("ios-1-safari.svg", "In Safari öffnen"));
+        box.appendChild(schritt(2, ["Unten auf ", fett("Teilen ⬆"), " tippen. Neues iPhone: erst auf ", fett("„…“"), ", dann ", fett("„Teilen“"), "."]));
+        box.appendChild(bild("ios-2-teilen.svg", "Teilen-Symbol antippen"));
+        box.appendChild(schritt(3, ["Nach unten wischen, ", fett("„Zum Home-Bildschirm“"), " wählen, dann ", fett("„Hinzufügen“"), "."]));
+        box.appendChild(bild("ios-3-home.svg", "Zum Home-Bildschirm"));
+        box.appendChild(schritt(4, ["Die Mappe über das neue Symbol ", fett("„Mappe“"), " öffnen und dort ", fett("„Mitteilungen erlauben“"), " tippen."]));
+        box.appendChild(bild("ios-4-oeffnen.svg", "Symbol auf dem Home-Bildschirm"));
+        var w = el("div", "wichtig");
+        w.appendChild(el("b", null, "Wichtig: In der neuen App einmal neu anmelden."));
+        w.appendChild(el("br"));
+        w.appendChild(document.createTextNode("Anmeldename: "));
+        w.appendChild(el("b", "anmeldename", anm || "–"));
+        w.appendChild(el("br"));
+        w.appendChild(document.createTextNode("und dein Passwort."));
+        box.appendChild(w);
+      } else if (st === "verweigert") {
+        $("einr-titel").textContent = "Mitteilungen sind blockiert";
+        if (g.ios) box.appendChild(el("p", null, "iPhone: Einstellungen → Mitteilungen → Mappe → „Mitteilungen erlauben“ einschalten. Danach die Mappe neu öffnen."));
+        else box.appendChild(el("p", null, "Android/Chrome: Oben links neben der Adresse auf das Schloss/Regler-Symbol tippen → Berechtigungen → Benachrichtigungen → Zulassen. Bei der App: lange auf das Symbol drücken → App-Info → Benachrichtigungen."));
+      } else if (st === "server") {
+        $("einr-titel").textContent = "Mitteilungen gerade nicht verfügbar";
+        box.appendChild(el("p", null, "Der Server kann gerade keine Mitteilungen einrichten. Die Mappe funktioniert trotzdem. Bitte später nochmal öffnen oder dem Chef Bescheid geben."));
+      } else if (st === "geht_nicht") {
+        $("einr-titel").textContent = "Keine Mitteilungen möglich";
+        box.appendChild(el("p", null, g.ios ? "Bitte iOS auf Version 16.4 oder neuer aktualisieren und die Seite in Safari öffnen." :
+          "Dieser Browser kann keine Mitteilungen. Bitte Chrome (Android) oder Safari (iPhone) nutzen."));
+      } else if (st === "aus") {
+        $("einr-titel").textContent = "Mitteilungen ausgeschaltet";
+        box.appendChild(el("p", null, "Du hast Mitteilungen für dich ausgeschaltet. Einschalten unter „Mein Bereich“."));
+      } else {
+        $("einr-titel").textContent = "Mitteilungen einschalten";
+        var nr = 1;
+        if (installAufforderung && !g.standalone) {
+          box.appendChild(schritt(nr++, ["Mappe als App auf den Startbildschirm legen (freiwillig, aber praktisch)."]));
+          var inst = el("button", "knopf leise", "Zum Startbildschirm");
+          inst.type = "button";
+          inst.addEventListener("click", function () {
+            var p = installAufforderung;
+            installAufforderung = null;
+            p.prompt();
+            Promise.resolve(p.userChoice).then(function () { einrichtungZeigen(true); });
+          });
+          box.appendChild(inst);
+        }
+        box.appendChild(schritt(nr, ["Auf ", fett("„Mitteilungen erlauben“"), " tippen und im Fenster ", fett("„Erlauben“"), " wählen."]));
+        var k = el("button", "knopf", "Mitteilungen erlauben");
+        k.type = "button";
+        k.addEventListener("click", mitteilungenErlauben);
+        box.appendChild(k);
+        if (g.android) box.appendChild(el("div", "trenn", "Auf Android geht das auch direkt im Browser."));
+      }
+      if (z.seite !== "einrichtung") zeige("einrichtung", ohneVerlauf ? null : {});
+    });
+  }
+
+  function testMitteilung() {
+    rufe("push_test").then(function (a) {
+      if (!a.ok) { toast(a.daten.fehler || "Test hat nicht geklappt."); return; }
+      if (!a.daten.geraete) toast("Auf keinem Gerät sind Mitteilungen eingerichtet.");
+      else if (a.daten.gesendet) toast("Test-Mitteilung an " + a.daten.gesendet + " Gerät(e) geschickt.");
+      else toast("Test-Mitteilung kam nicht durch. Bitte Mitteilungen neu einrichten.");
+    }).catch(function (e) { if (!e.abgemeldet) toast(e.message); });
+  }
+
+  // ---------------- Auftrag ----------------
+  function auftragOeffnen(id, ohneVerlauf) {
+    return rufe("auftrag", { id: id }).then(function (a) {
+      if (!a.ok) { toast(a.daten.fehler || "Auftrag nicht gefunden."); listeLaden(true); return; }
+      var gleicher = z.seite === "auftrag" && z.auftrag && z.auftrag.id === id;
+      z.auftrag = a.daten.auftrag;
+      if (a.daten.heute) z.heute = a.daten.heute;
+      auftragZeichnen(a.daten.verlauf || []);
+      if (!gleicher) zeige("auftrag", ohneVerlauf ? null : { id: id });
+      else kopfSetzen();
+    }).catch(function (e) { if (!e.abgemeldet) toast(e.message); });
+  }
+
+  function auftragNeuLaden() {
+    if (z.auftrag && z.seite === "auftrag") return auftragOeffnen(z.auftrag.id, true);
+    return Promise.resolve();
+  }
+
+  function datumFeld(wert, beschriftung) {
+    var f = el("div", "feld");
+    var l = el("label", null, beschriftung);
+    var i = el("input");
+    i.type = "date";
+    i.value = wert || "";
+    f.appendChild(l);
+    f.appendChild(i);
+    return { feld: f, input: i };
+  }
+  function knopf(text, klasse, klick) {
+    var b = el("button", "knopf" + (klasse ? " " + klasse : ""), text);
+    b.type = "button";
+    b.addEventListener("click", klick);
+    return b;
+  }
+
+  // Aktion ausführen, Ergebnis melden, Auftrag + Liste neu laden
+  function aktion(name, daten, erfolg, danach) {
+    if (z.beschaeftigt) return Promise.resolve(null);
+    z.beschaeftigt = true;
+    document.querySelectorAll("#s-auftrag button, #s-formular button").forEach(function (b) { b.disabled = true; });
+    return rufe(name, daten).then(function (a) {
+      if (a.ok) { if (erfolg) toast(erfolg); return a; }
+      toast(a.daten.fehler || ("Hat nicht geklappt (Fehler " + a.status + ")."));
+      return null;
+    }).catch(function (e) {
+      if (!e.abgemeldet) toast(e.message);
+      return null;
+    }).then(function (erg) {
+      z.beschaeftigt = false;
+      document.querySelectorAll("#s-auftrag button, #s-formular button").forEach(function (b) { b.disabled = false; });
+      if (z.sitzung) {
+        listeLaden(true);
+        if (danach) danach(erg); else auftragNeuLaden();
+      }
+      return erg;
+    });
+  }
+
+  function auftragZeichnen(verlauf) {
+    var a = z.auftrag;
+    var ich = meineId();
+    var chef = ichBinChef();
+
+    // Pillen
+    var p = $("a-pillen");
+    p.textContent = "";
+    if (a.archiviert_am) p.appendChild(el("span", "pill p-grau", "archiviert"));
+    if (a.status === "frei") p.appendChild(el("span", "pill p-blau", "noch frei"));
+    if (a.status === "dran") {
+      p.appendChild(el("span", "pill p-gelb", a.dran_konto === ich ? "Du bist dran" : a.dran_name + " ist dran"));
+      p.appendChild(el("span", "pill p-grau", "geplant " + zeitraumText(a.plan_von, a.plan_bis)));
+    }
+    if (a.status === "erledigt") p.appendChild(el("span", "pill p-gruen", "erledigt " + kurzText(zeitpunktTag(a.erledigt_am)) + (a.erledigt_name ? " · " + a.erledigt_name : "")));
+    var fp = fristPille(a, true);
+    if (fp) p.appendChild(fp);
+    if (!a.frist && a.status !== "erledigt") p.appendChild(el("span", "pill p-grau", "ohne Frist"));
+
+    $("a-beschreibung").textContent = a.beschreibung || "";
+    $("a-beschreibung").classList.toggle("versteckt", !a.beschreibung);
+
+    // Knöpfe je Recht
+    var box = $("a-aktionen");
+    box.textContent = "";
+    var aktiv = !a.archiviert_am;
+    var meins = a.status === "dran" && a.dran_konto === ich;
+
+    if (aktiv && a.status === "frei") {
+      var auf = el("div", "aufklapp");
+      auf.appendChild(el("b", null, "Wann machst du es?"));
+      var zr = el("div", "zeitraum");
+      var von = datumFeld(z.heute, "geplant von");
+      var bis = datumFeld(z.heute, "bis");
+      von.input.addEventListener("change", function () { if (!bis.input.value || bis.input.value < von.input.value) bis.input.value = von.input.value; });
+      zr.appendChild(von.feld); zr.appendChild(bis.feld);
+      auf.appendChild(zr);
+      auf.appendChild(knopf("Ich übernehme das", "", function () {
+        if (!von.input.value || !bis.input.value || bis.input.value < von.input.value) { toast("Bitte einen gültigen Zeitraum wählen."); return; }
+        aktion("uebernehmen", { id: a.id, von: von.input.value, bis: bis.input.value }, "Übernommen – alle wissen jetzt Bescheid.");
+      }));
+      box.appendChild(auf);
+      box.appendChild(knopf("Ist schon erledigt", "leise", function () {
+        if (confirm("Diesen Auftrag als erledigt melden? Er wird dir zugeordnet.")) aktion("erledigt", { id: a.id }, "Als erledigt gemeldet.");
+      }));
+    }
+
+    if (aktiv && a.status === "dran" && (meins || chef)) {
+      var reihe = el("div", "knopf-reihe");
+      reihe.appendChild(knopf("Abgeben", "leise", function () {
+        if (confirm(meins ? "Auftrag abgeben? Er ist dann wieder frei." : "Auftrag für " + a.dran_name + " abgeben? Er ist dann wieder frei.")) {
+          aktion("abgeben", { id: a.id }, "Abgegeben – der Auftrag ist wieder frei.");
+        }
+      }));
+      reihe.appendChild(knopf("✓ Erledigt", "", function () {
+        aktion("erledigt", { id: a.id }, "Erledigt – danke!");
+      }));
+      box.appendChild(reihe);
+      box.appendChild(aufklappKnopf("Planung ändern", function (inhalt) {
+        var zr2 = el("div", "zeitraum");
+        var v2 = datumFeld(a.plan_von, "geplant von"), b2 = datumFeld(a.plan_bis, "bis");
+        zr2.appendChild(v2.feld); zr2.appendChild(b2.feld);
+        inhalt.appendChild(zr2);
+        inhalt.appendChild(knopf("Planung speichern", "", function () {
+          if (!v2.input.value || !b2.input.value || b2.input.value < v2.input.value) { toast("Bitte einen gültigen Zeitraum wählen."); return; }
+          aktion("plan", { id: a.id, von: v2.input.value, bis: b2.input.value }, "Planung gespeichert.");
+        }));
+      }));
+    }
+
+    if (aktiv && a.status !== "erledigt" && (meins || chef)) {
+      box.appendChild(aufklappKnopf(a.frist ? "Frist ändern" : "Frist setzen", function (inhalt) {
+        var fr = datumFeld(a.frist, "Frist");
+        inhalt.appendChild(fr.feld);
+        inhalt.appendChild(knopf("Frist speichern", "", function () {
+          if (!fr.input.value) { toast("Bitte ein Datum wählen."); return; }
+          aktion("frist", { id: a.id, frist: fr.input.value }, "Frist gespeichert.");
+        }));
+        if (a.frist) inhalt.appendChild(knopf("Frist entfernen", "leise", function () {
+          aktion("frist", { id: a.id, frist: null }, "Frist entfernt.");
+        }));
+      }));
+    }
+
+    if (chef) {
+      if (aktiv) box.appendChild(knopf("Bearbeiten", "leise", function () { formularZeigen(a); }));
+      if (aktiv && a.status === "erledigt") box.appendChild(knopf("Wieder öffnen", "leise", function () {
+        if (confirm("Auftrag wieder öffnen? Er ist danach frei.")) aktion("wieder_offen", { id: a.id }, "Wieder geöffnet.");
+      }));
+      if (aktiv) box.appendChild(knopf("Archivieren", "gefahr", function () {
+        if (confirm("Auftrag archivieren? Er verschwindet aus der Mappe, bleibt aber im Archiv (nur für Chef).")) {
+          aktion("archivieren", { id: a.id }, "Archiviert.", function () { zurueck(); });
+        }
+      }));
+      else box.appendChild(knopf("Zurückholen", "", function () { aktion("zurueckholen", { id: a.id }, "Zurückgeholt."); }));
+    }
+    box.classList.toggle("versteckt", !box.childNodes.length);
+
+    // Verlauf
+    var vl = $("a-verlauf");
+    vl.textContent = "";
+    verlauf.forEach(function (v) {
+      var wer = v.name || (v.art === "erinnerung" ? "Erinnerung" : "Unbekannt");
+      if (v.art === "kommentar") {
+        var kom = el("div", "kom");
+        kom.appendChild(avatar(wer));
+        var blase = el("div", "blase");
+        blase.appendChild(el("div", "wer", wer + " · " + zeitpunktText(v.am)));
+        blase.appendChild(document.createTextNode(v.text || ""));
+        kom.appendChild(blase);
+        vl.appendChild(kom);
+      } else {
+        vl.appendChild(el("div", "ereignis", zeitpunktText(v.am) + " · " + ereignisText(v, wer)));
+      }
+    });
+    if (!verlauf.length) vl.appendChild(el("div", "ereignis", "Noch nichts passiert."));
+    $("a-kommentar-box").classList.toggle("versteckt", !aktiv);
+    $("a-kommentar").value = $("a-kommentar").dataset.auftrag === String(a.id) ? $("a-kommentar").value : "";
+    $("a-kommentar").dataset.auftrag = String(a.id);
+  }
+
+  function ereignisText(v, wer) {
+    var t = v.text ? " (" + v.text + ")" : "";
+    switch (v.art) {
+      case "angelegt": return wer + " hat den Auftrag angelegt" + t;
+      case "bearbeitet": return wer + " hat den Auftrag bearbeitet";
+      case "uebernommen": return wer + " hat übernommen" + (v.text ? " (geplant " + v.text + ")" : "");
+      case "abgegeben": return wer + " hat abgegeben" + t;
+      case "erledigt": return wer + " hat erledigt ✓" + t;
+      case "wieder_offen": return wer + " hat wieder geöffnet";
+      case "frist": return wer + ": " + (v.text || "Frist geändert");
+      case "plan": return wer + " hat neu geplant" + t;
+      case "archiviert": return wer + " hat archiviert";
+      case "zurueckgeholt": return wer + " hat aus dem Archiv zurückgeholt";
+      case "erinnerung": return v.text || "Erinnerung verschickt";
+      default: return wer + ": " + (v.text || v.art);
+    }
+  }
+
+  function aufklappKnopf(text, fuellen) {
+    var huelle = el("div", "stapel-eng");
+    var inhalt = el("div", "aufklapp versteckt");
+    var b = knopf(text, "leise", function () {
+      if (!inhalt.childNodes.length) fuellen(inhalt);
+      inhalt.classList.toggle("versteckt");
+    });
+    huelle.appendChild(b);
+    huelle.appendChild(inhalt);
+    return huelle;
+  }
+
+  function kommentarSenden() {
+    var t = $("a-kommentar").value.trim();
+    if (!z.auftrag) return;
+    if (!t) { toast("Bitte erst etwas schreiben."); $("a-kommentar").focus(); return; }
+    if (t.length > 1000) { toast("Höchstens 1000 Zeichen."); return; }
+    aktion("kommentar", { id: z.auftrag.id, text: t }, null).then(function (a) {
+      if (a) $("a-kommentar").value = "";
+    });
+  }
+
+  // ---------------- Formular ----------------
+  function formularZeigen(a) {
+    z.formularId = a ? a.id : null;
+    z.formularVersion = a ? a.version : null;
+    $("f-ort").value = a ? a.ort : "";
+    $("f-titel").value = a ? a.titel : "";
+    $("f-beschreibung").value = a ? (a.beschreibung || "") : "";
+    $("f-frist").value = a && a.frist ? a.frist : "";
+    $("f-speichern").textContent = a ? "Speichern" : "Auftrag anlegen";
+    meldung("f-meldung", "");
+    zeige("formular", {});
+    if (!a) $("f-ort").focus();
+  }
+
+  function formularSpeichern() {
+    var daten = {
+      ort: $("f-ort").value.trim(),
+      titel: $("f-titel").value.trim(),
+      beschreibung: $("f-beschreibung").value,
+      frist: $("f-frist").value || null
+    };
+    if (!daten.ort) { meldung("f-meldung", "Bitte einen Ort angeben."); return; }
+    if (!daten.titel) { meldung("f-meldung", "Bitte angeben, was zu tun ist."); return; }
+    meldung("f-meldung", "");
+    var neu = !z.formularId;
+    if (!neu) { daten.id = z.formularId; daten.version = z.formularVersion; }
+    aktion(neu ? "anlegen" : "aendern", daten, neu ? "Auftrag angelegt." : "Gespeichert.", function (erg) {
+      if (!erg) return;
+      // zurück dorthin, woher das Formular kam (neu: Mappe, bearbeiten: Auftrag – wird dabei frisch geladen)
+      if (history.state && history.state.mappe === "formular") history.back();
+      else if (neu) zeigeMappe();
+      else auftragOeffnen(z.formularId, true);
+    });
+  }
+
+  // ---------------- Mein Bereich ----------------
+  function ichZeigen(ohneVerlauf) {
+    if (!z.ich) return;
+    var k = z.ich.konto;
+    $("ich-avatar").textContent = kuerzel(k.name);
+    $("ich-name").textContent = k.name;
+    $("ich-rolle").textContent = k.rolle === "chef" ? "Chef" : "Mitarbeiter";
+    $("ich-anmeldename").textContent = k.anmeldename;
+    $("ich-push-an").checked = !!k.push_an;
+    $("ich-chef").classList.toggle("versteckt", k.rolle !== "chef");
+    if (z.seite !== "ich") zeige("ich", ohneVerlauf ? null : {});
+    pushStatusErmitteln().then(function (st) {
+      var t = {
+        ok: "Auf diesem Gerät kommen Mitteilungen an.",
+        installieren: "Auf dem iPhone kommen Mitteilungen nur über das Symbol auf dem Home-Bildschirm.",
+        erlauben: "Auf diesem Gerät sind Mitteilungen noch nicht erlaubt.",
+        kein_abo: "Auf diesem Gerät sind Mitteilungen noch nicht eingerichtet.",
+        verweigert: "Mitteilungen sind in den Einstellungen blockiert.",
+        geht_nicht: "Dieser Browser kann keine Mitteilungen.",
+        aus: "Du hast Mitteilungen ausgeschaltet."
+      }[st] || "";
+      $("ich-push-status").textContent = t + " Geräte mit Mitteilungen: " + (z.ich.geraete || 0) + ".";
+      $("ich-einrichten").classList.toggle("versteckt", st === "ok" || st === "aus");
+    });
+  }
+
+  function pushAnUmschalten() {
+    var an = $("ich-push-an").checked;
+    rufe("push_an", { an: an }).then(function (a) {
+      if (!a.ok) { toast(a.daten.fehler || "Hat nicht geklappt."); $("ich-push-an").checked = !an; return; }
+      z.ich.konto.push_an = an;
+      toast(an ? "Mitteilungen sind an." : "Mitteilungen sind aus.");
+      pushPruefen(false).then(function () { ichZeigen(true); });
+    }).catch(function (e) { $("ich-push-an").checked = !an; if (!e.abgemeldet) toast(e.message); });
+  }
+
+  function abmelden(alle) {
+    if (alle && !confirm("Auf ALLEN Geräten abmelden? Mitteilungen gehen dann an kein Gerät mehr.")) return;
+    aktuellesAbo().then(function (sub) {
+      var schritte = Promise.resolve();
+      if (sub && !alle) schritte = rufe("push_abo_weg", { endpoint: sub.endpoint }).then(function (a) {
+        if (!a.ok) toast("Hinweis: Mitteilungen für dieses Gerät konnten nicht abgemeldet werden (" + (a.daten.fehler || a.status) + ").");
+      }, function (e) {
+        toast("Hinweis: Mitteilungen für dieses Gerät konnten nicht abgemeldet werden (" + (e && e.message ? e.message : "Fehler") + ").");
+      });
+      return schritte.then(function () { return rufe(alle ? "alle_abmelden" : "abmelden"); }).then(function () {
+        if (sub) return sub.unsubscribe().catch(function () {});
+      });
+    }).catch(function () { /* trotzdem lokal abmelden */ }).then(function () {
+      lokalAbmelden(alle ? "Du bist auf allen Geräten abgemeldet." : "Du bist abgemeldet.");
+    });
+  }
+
+  // ---------------- Leute (Chef) ----------------
+  var personOffen = null;
+  function leuteZeigen(ohneVerlauf) {
+    $("link-box").classList.add("versteckt");
+    zeige("leute", ohneVerlauf ? null : {});
+    leuteLaden();
+  }
+
+  function leuteLaden() {
+    return rufe("leute").then(function (a) {
+      if (!a.ok) { toast(a.daten.fehler || "Konnte Leute nicht laden."); return; }
+      z.leute = a.daten.leute || [];
+      leuteZeichnen(z.leute);
+      protokollZeichnen(a.daten.protokoll || []);
+      var e = a.daten.einstellungen || {};
+      $("e-anlegen").checked = e.mitglieder_anlegen === "ja";
+      $("e-push").value = e.push_modus || "nur_chef";
+      $("e-erinnerung").value = e.erinnerung_an || "dran_und_chef";
+    }).catch(function (e) { if (!e.abgemeldet) toast(e.message); });
+  }
+
+  function personInfo(p) {
+    if (p.status === "gesperrt") return "gesperrt";
+    if (p.status === "eingeladen") return p.link ? "eingeladen · Link gültig bis " + kurzText(zeitpunktTag(p.link.gueltig_bis)) : "eingeladen · Link abgelaufen oder zurückgezogen";
+    var t = "aktiv · Mitteilungen " + (p.push_an ? "an" : "aus") + " · Geräte: " + p.geraete;
+    if (p.gesperrt_bis) t += " · Anmeldung gesperrt bis " + zeitpunktText(p.gesperrt_bis).slice(-5);
+    if (p.link && p.link.art === "passwort") t += " · Link für neues Passwort offen";
+    return t;
+  }
+
+  function leuteZeichnen(leute) {
+    var box = $("leute-liste");
+    box.textContent = "";
+    var ichSelbst = leute.filter(function (x) { return x.id === meineId(); })[0];
+    var binInhaber = !!(ichSelbst && ichSelbst.inhaber);
+    leute.forEach(function (p) {
+      var karteP = el("div", "person");
+      var kopf = el("div", "person-kopf");
+      var n = el("span", "person-name");
+      n.appendChild(avatar(p.name));
+      var nt = el("span");
+      nt.appendChild(el("b", null, p.name));
+      nt.appendChild(el("span", "leise klein", " · " + (p.anmeldename || "wählt Anmeldenamen beim Beitreten")));
+      n.appendChild(nt);
+      kopf.appendChild(n);
+      kopf.appendChild(el("span", "r klein leise", p.inhaber ? "Chef (Inhaber)" : p.rolle === "chef" ? "Chef" : "Mitarbeiter"));
+      karteP.appendChild(kopf);
+      karteP.appendChild(el("div", "person-info", personInfo(p)));
+      var akt = el("div", "person-aktionen" + (personOffen === p.id ? "" : " versteckt"));
+      var selbst = p.id === meineId();
+      // Inhaber verwaltet niemand; andere Chefs nur der Inhaber (prüft auch der Server)
+      var darf = !p.inhaber && (p.rolle !== "chef" || binInhaber);
+      if (!darf) {
+        akt.appendChild(el("div", "leise klein", selbst ? "Das bist du." : p.inhaber ? "Inhaber der Mappe – kann nicht verwaltet werden." : "Andere Chefs verwaltet nur der Inhaber."));
+      } else if (p.status === "eingeladen") {
+        akt.appendChild(knopf("Neuen Einladungslink erzeugen", "", function () { linkNeu(p); }));
+        if (p.link) akt.appendChild(knopf("Einladung zurückziehen", "leise", function () { personAktion("link_zurueckziehen", p, "Einladung zurückgezogen."); }));
+      }
+      if (darf && p.status === "aktiv") {
+        akt.appendChild(knopf("Link für neues Passwort", "leise", function () { linkNeu(p); }));
+        if (p.link) akt.appendChild(knopf("Link für neues Passwort zurückziehen", "leise", function () { personAktion("link_zurueckziehen", p, "Link zurückgezogen."); }));
+        if (p.rolle === "chef" && !selbst) akt.appendChild(knopf("Chef-Recht entziehen", "leise", function () {
+          if (confirm(p.name + " das Chef-Recht entziehen?")) personAktion("rolle", p, "Ist jetzt Mitarbeiter.", { rolle: "mitglied" });
+        }));
+        if (p.rolle !== "chef" && binInhaber) akt.appendChild(knopf("Zum Chef machen", "leise", function () {
+          if (confirm(p.name + " zum Chef machen? Darf dann einladen, sperren und alle Aufträge ändern.")) personAktion("rolle", p, "Ist jetzt Chef.", { rolle: "chef" });
+        }));
+      }
+      if (darf && p.status !== "gesperrt" && !selbst) akt.appendChild(knopf("Sperren", "gefahr", function () {
+        if (confirm(p.name + " sperren? Die Person ist sofort draußen, auf allen Geräten.")) personAktion("sperren", p, "Gesperrt.");
+      }));
+      if (darf && p.status === "gesperrt") akt.appendChild(knopf("Entsperren", "", function () { personAktion("entsperren", p, "Entsperrt."); }));
+      if (!akt.childNodes.length) akt.appendChild(el("div", "leise klein", "Das bist du."));
+      karteP.appendChild(akt);
+      kopf.addEventListener("click", function () {
+        personOffen = personOffen === p.id ? null : p.id;
+        akt.classList.toggle("versteckt", personOffen !== p.id);
+      });
+      box.appendChild(karteP);
+    });
+  }
+
+  var PROTOKOLL = {
+    einladung: "Einladungslink für", passwort_link: "Link für neues Passwort für", link_zurueckgezogen: "Link zurückgezogen für",
+    gesperrt: "gesperrt:", entsperrt: "entsperrt:", rolle: "Rolle geändert für", chef_eingerichtet: "Chef eingerichtet:",
+    notfall_link: "Notfall-Link für"
+  };
+  function protokollZeichnen(liste) {
+    var box = $("protokoll");
+    box.textContent = "";
+    if (!liste.length) { box.appendChild(el("div", "leise", "Noch keine Einträge.")); return; }
+    liste.forEach(function (x) {
+      var wer = x.von || "Koordinator (SQL)";
+      var t = zeitpunktText(x.am) + " · " + wer + ": " + (PROTOKOLL[x.art] || x.art) + " " + (x.fuer || "–") +
+        (x.art === "rolle" && x.text ? " (" + (x.text === "chef" ? "Chef" : "Mitarbeiter") + ")" : "");
+      box.appendChild(el("div", "ereignis", t));
+    });
+  }
+
+  function personAktion(name, p, erfolg, extra) {
+    rufe(name, Object.assign({ ziel: p.id }, extra || {})).then(function (a) {
+      toast(a.ok ? erfolg : (a.daten.fehler || "Hat nicht geklappt."));
+      leuteLaden();
+    }).catch(function (e) { if (!e.abgemeldet) toast(e.message); });
+  }
+
+  function linkNeu(p) {
+    rufe("passwort_link", { ziel: p.id }).then(function (a) {
+      if (!a.ok) { toast(a.daten.fehler || "Hat nicht geklappt."); return; }
+      linkZeigen(a.daten, "");
+      leuteLaden();
+    }).catch(function (e) { if (!e.abgemeldet) toast(e.message); });
+  }
+
+  function telefonFuerWhatsapp(roh) {
+    var t = String(roh || "").replace(/[^\d+]/g, "");
+    if (!t) return "";
+    if (t.indexOf("+") === 0) t = t.slice(1);
+    else if (t.indexOf("00") === 0) t = t.slice(2);
+    else if (t.indexOf("0") === 0) t = "49" + t.slice(1);
+    return /^\d{8,15}$/.test(t) ? t : "";
+  }
+
+  function linkZeigen(d, nummer) {
+    var link = SEITE + "#e=" + d.token;
+    var pw = d.art === "passwort";
+    $("link-titel").textContent = (pw ? "Link für neues Passwort – " : "Einladung für ") + d.name;
+    $("link-text").value = link;
+    $("link-info").textContent = (d.anmeldename ? "Anmeldename: " + d.anmeldename : "Anmeldename wählt " + vorname(d.name) + " selbst") +
+      " · gilt 7 Tage und nur einmal. Der Link wird nur jetzt angezeigt.";
+    var text = pw
+      ? "Hallo " + vorname(d.name) + ", hier dein Link für ein neues Passwort in der Bayrak Auftragsmappe: " + link + " (Anmeldename: " + d.anmeldename + ", gilt 7 Tage und nur einmal)."
+      : "Hallo " + vorname(d.name) + ", hier ist deine Einladung zur Bayrak Auftragsmappe: " + link +
+        " – Deinen Anmeldenamen wählst du beim Öffnen selbst. Der Link gilt 7 Tage und nur einmal. Auf dem iPhone bitte in Safari öffnen.";
+    var nr = telefonFuerWhatsapp(nummer);
+    $("link-whatsapp").href = "https://wa.me/" + nr + "?text=" + encodeURIComponent(text);
+    $("link-box").dataset.text = text;
+    $("link-box").classList.remove("versteckt");
+    $("link-box").scrollIntoView({ behavior: "smooth", block: "center" });
+  }
+
+  function kopieren(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(text);
+    return new Promise(function (ok, fehler) {
+      var t = el("textarea");
+      t.value = text;
+      document.body.appendChild(t);
+      t.select();
+      try { document.execCommand("copy") ? ok() : fehler(new Error("kopieren")); } catch (e) { fehler(e); }
+      document.body.removeChild(t);
+    });
+  }
+
+  function einladen() {
+    var name = $("n-name").value.trim();
+    if (name.length < 2) { meldung("n-meldung", "Bitte einen Namen eingeben."); return; }
+    meldung("n-meldung", "");
+    $("n-knopf").disabled = true;
+    rufe("einladen", { name: name }).then(function (a) {
+      if (!a.ok) { meldung("n-meldung", a.daten.fehler || "Hat nicht geklappt."); return; }
+      linkZeigen(a.daten, $("n-nummer").value);
+      $("n-name").value = ""; $("n-nummer").value = "";
+      leuteLaden();
+    }).catch(function (e) { if (!e.abgemeldet) meldung("n-meldung", e.message); }).then(function () { $("n-knopf").disabled = false; });
+  }
+
+  function einstellungSetzen(schluessel, wert, zurueck) {
+    rufe("einstellung", { schluessel: schluessel, wert: wert }).then(function (a) {
+      if (!a.ok) { toast(a.daten.fehler || "Hat nicht geklappt."); zurueck(); return; }
+      toast("Gespeichert.");
+      if (schluessel === "mitglieder_anlegen") listeLaden(true);
+    }).catch(function (e) { zurueck(); if (!e.abgemeldet) toast(e.message); });
+  }
+
+  // ---------------- Archiv (Chef) ----------------
+  function archivZeigen(ohneVerlauf) {
+    zeige("archiv", ohneVerlauf ? null : {});
+    var box = $("archiv-liste");
+    box.textContent = "";
+    rufe("liste", { archiv: true }).then(function (a) {
+      if (!a.ok) { toast(a.daten.fehler || "Archiv konnte nicht geladen werden."); return; }
+      var l = (a.daten.auftraege || []).sort(function (x, y) { return String(y.archiviert_am).localeCompare(String(x.archiviert_am)); });
+      if (!l.length) { box.appendChild(el("div", "leer", "Das Archiv ist leer.")); return; }
+      l.forEach(function (x) {
+        var k = karte(x);
+        k.querySelector(".meta").appendChild(el("span", "pill p-grau", "archiviert " + kurzText(zeitpunktTag(x.archiviert_am))));
+        box.appendChild(k);
+      });
+    }).catch(function (e) { if (!e.abgemeldet) toast(e.message); });
+  }
+
+  // ---------------- Start ----------------
+  function linkLesen() {
+    var roh = (location.hash || "").replace(/^#/, "");
+    var m = /^e=([A-Za-z0-9_-]{40,64})$/.exec(roh);
+    if (m) {
+      z.einladung = m[1];
+      ssSetzen(K_EINLADUNG, m[1]);
+      try { history.replaceState(null, "", location.pathname + location.search); } catch (e) { /* egal */ }
+      return;
+    }
+    var a = /^a=(\d{1,12})$/.exec(roh);
+    if (a) {
+      z.oeffneId = parseInt(a[1], 10);
+      try { history.replaceState(null, "", location.pathname + location.search); } catch (e) { /* egal */ }
+    }
+    if (!z.einladung) z.einladung = ssLesen(K_EINLADUNG);
+  }
+
+  function start() {
+    linkLesen();
+    if (z.einladung) { einladungStarten(); return; }
+    if (z.sitzung) { mappeStarten(); return; }
+    anmeldenZeigen();
+  }
+
+  function swStarten() {
+    if (!("serviceWorker" in navigator)) return;
+    navigator.serviceWorker.register("sw.js?v=1").catch(function () { /* ohne SW geht es auch */ });
+    navigator.serviceWorker.addEventListener("message", function (ev) {
+      var d = ev.data || {};
+      if (d.oeffne && z.sitzung) auftragOeffnen(d.oeffne);
+      if (d.neu && z.sitzung) { listeLaden(true); auftragNeuLaden(); }
+    });
+  }
+
+  // ---------------- Ereignisse ----------------
+  function verbinden() {
+    $("zurueck").addEventListener("click", zurueck);
+    $("leiste-push-weg").addEventListener("click", function () { z.leisteWeg = true; pushLeiste(); });
+    $("kopf-ich").addEventListener("click", function () { ichZeigen(); });
+    $("fehler-neu").addEventListener("click", function () { if (nochmal) nochmal(); });
+    $("fehler-anmelden").addEventListener("click", function () { anmeldenZeigen(); });
+    $("an-knopf").addEventListener("click", anmelden);
+    $("an-name").addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); $("an-pw").focus(); } });
+    $("an-pw").addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); anmelden(); } });
+    $("ein-knopf").addEventListener("click", einladungAnnehmen);
+    $("ein-pw2").addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); einladungAnnehmen(); } });
+    $("safari-kopieren").addEventListener("click", function () {
+      kopieren(SEITE + "#e=" + z.einladung).then(function () {
+        $("safari-meldung").textContent = "Kopiert. Jetzt Safari öffnen und den Link einsetzen.";
+      }, function () {
+        $("safari-meldung").textContent = "Kopieren ging nicht. Bitte den Link aus der Nachricht in Safari öffnen.";
+      }).then(function () { $("safari-meldung").classList.remove("versteckt"); });
+    });
+    $("safari-trotzdem").addEventListener("click", function () { ssSetzen("mappe_safari_trotzdem", "1"); einladungStarten(); });
+    $("einr-spaeter").addEventListener("click", function () { if (z.sitzung) zurueck(); else anmeldenZeigen(); });
+    $("leiste-push-knopf").addEventListener("click", pushLeisteGeklickt);
+
+    document.querySelectorAll(".um").forEach(function (b) {
+      b.addEventListener("click", function () { z.ansicht = b.dataset.ansicht; lsSetzen(K_ANSICHT, z.ansicht); mappeZeichnen(); });
+    });
+    document.querySelectorAll(".tab[data-reiter]").forEach(function (b) {
+      b.addEventListener("click", function () { z.reiter = b.dataset.reiter; lsSetzen(K_REITER, z.reiter); mappeZeichnen(); });
+    });
+    $("neu-laden").addEventListener("click", function () { listeLaden().then(function (ok) { if (ok) toast("Neu geladen."); }); });
+    $("woche-zurueck").addEventListener("click", function () { z.woche--; mappeZeichnen(); });
+    $("woche-vor").addEventListener("click", function () { z.woche++; mappeZeichnen(); });
+    $("woche-heute").addEventListener("click", function () { z.woche = 0; mappeZeichnen(); });
+    $("plus").addEventListener("click", function () { formularZeigen(null); });
+
+    $("a-senden").addEventListener("click", kommentarSenden);
+    $("f-speichern").addEventListener("click", formularSpeichern);
+    $("f-frist-weg").addEventListener("click", function () { $("f-frist").value = ""; });
+
+    $("ich-push-an").addEventListener("change", pushAnUmschalten);
+    $("ich-einrichten").addEventListener("click", function () {
+      if (z.pushStatus === "erlauben" || z.pushStatus === "kein_abo") mitteilungenErlauben(); else einrichtungZeigen();
+    });
+    $("ich-test").addEventListener("click", testMitteilung);
+    $("ich-leute").addEventListener("click", function () { leuteZeigen(); });
+    $("ich-archiv").addEventListener("click", function () { archivZeigen(); });
+    $("ich-abmelden").addEventListener("click", function () { abmelden(false); });
+    $("ich-alle-abmelden").addEventListener("click", function () { abmelden(true); });
+
+    $("n-knopf").addEventListener("click", einladen);
+    $("link-kopieren").addEventListener("click", function () {
+      kopieren($("link-text").value).then(function () { toast("Link kopiert."); }, function () {
+        $("link-text").select();
+        toast("Bitte den Link markieren und kopieren.");
+      });
+    });
+    $("e-anlegen").addEventListener("change", function () {
+      var an = $("e-anlegen").checked;
+      einstellungSetzen("mitglieder_anlegen", an ? "ja" : "nein", function () { $("e-anlegen").checked = !an; });
+    });
+    $("e-push").addEventListener("change", function () { einstellungSetzen("push_modus", $("e-push").value, leuteLaden); });
+    $("e-erinnerung").addEventListener("change", function () { einstellungSetzen("erinnerung_an", $("e-erinnerung").value, leuteLaden); });
+
+    // Aktualisieren beim Zurückkommen in die App
+    document.addEventListener("visibilitychange", function () {
+      if (document.visibilityState !== "visible" || !z.sitzung || !z.ich) return;
+      if (Date.now() - z.zuletztGeladen < 5000) return;
+      listeLaden(true);
+      auftragNeuLaden();
+      pushPruefen(false);
+    });
+    window.addEventListener("online", function () { netzLeiste(false); if (z.sitzung && z.ich) listeLaden(true); });
+    window.addEventListener("offline", function () { netzLeiste(true); });
+    window.addEventListener("hashchange", function () {
+      var vorher = z.einladung;
+      linkLesen();
+      if (z.einladung && z.einladung !== vorher) einladungStarten();
+      else if (z.oeffneId && z.sitzung && z.ich) { var id = z.oeffneId; z.oeffneId = null; auftragOeffnen(id); }
+    });
+  }
+
+  // ---------------- Los ----------------
+  function los() {
+    // Beim Neuladen behält der Browser history.state – alter Seitenstand darf nicht wieder auftauchen
+    try { history.replaceState(null, ""); } catch (e) { /* egal */ }
+    verbinden();
+    swStarten();
+    start();
+  }
+
+  if (MOCK) {
+    var s = document.createElement("script");
+    s.src = "mock.js?v=1";
+    s.onload = los;
+    s.onerror = function () { fehlerSeite("Mock-Modus: mock.js fehlt.", null); };
+    document.head.appendChild(s);
+  } else {
+    los();
+  }
+
+  // nur für den Mock-Modus: Zugriff von mock.js auf das Neu-Laden
+  if (MOCK) window.MappeApp = { neuLaden: function () { listeLaden(true); auftragNeuLaden(); } };
+})();
