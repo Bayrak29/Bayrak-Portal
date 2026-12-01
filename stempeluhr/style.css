@@ -216,3 +216,32 @@ input[type=tel]::placeholder, input.pin::placeholder { direction: ltr; }
 }
 #kam-geste { font-weight: 700; }
 html[dir=rtl] .pflicht-hinweis { text-align: start; }
+
+/* ---------- 02.12.2026: Stabilisierung – grosse klare Hinweise ---------- */
+/* orange Kasten mit grosser Schrift: „Dein Handy vergisst dich“, Gehen-Rueckfrage */
+.gross-hinweis {
+  background: var(--orange-hell);
+  color: var(--text);
+  border: 3px solid var(--orange);
+  border-radius: 12px;
+  padding: 14px 16px;
+  margin: 16px 0;
+  font-size: 21px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+.gross-hinweis .gross-titel { color: var(--orange); font-size: 24px; font-weight: 800; margin: 0 0 8px; }
+.gross-hinweis p { margin: 0; }
+/* „Du bist jetzt eingestempelt …“ gruen, gross */
+.merke {
+  background: #e3f4ea;
+  color: var(--gruen);
+  border: 2px solid var(--gruen);
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin: 14px 0;
+  font-size: 21px;
+  font-weight: 700;
+  text-align: center;
+}
+html[dir=rtl] .gross-hinweis { text-align: start; }

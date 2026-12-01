@@ -182,6 +182,7 @@
     passkey_schon: "Face ID konnte nicht eingerichtet werden – bitte im Büro melden. Du stempelst weiter mit PIN.",
     passkey_nicht: "Face ID wurde nicht eingerichtet – du stempelst weiter mit PIN.",
     passkey_anbieten: "Face ID einrichten? Dann brauchst du keine PIN mehr.",
+    passkey_anbieten_android: "Fingerabdruck einrichten? Dann brauchst du keine PIN mehr.",
     pin_statt: "Mit PIN stempeln",
     kam_titel: "Gleich wird ein Foto gemacht",
     kam_gleich: "Zeig in die Kamera: {geste}",
@@ -190,9 +191,9 @@
     geste_zwei: "✌️ zwei Finger",
     geste_hand: "✋ offene Hand",
     geste_finger: "☝️ Zeigefinger hoch",
-    kam_verweigert: "Ohne Foto weiter – das Büro prüft das.",
-    kam_fehler: "Die Kamera geht gerade nicht. Ohne Foto weiter – das Büro prüft das.",
-    ok_ohne_foto: "Ohne Foto gestempelt – das Büro prüft das.",
+    kam_verweigert: "Ohne Foto weiter.",
+    kam_fehler: "Die Kamera geht gerade nicht. Ohne Foto weiter.",
+    ok_ohne_foto: "Ohne Foto gestempelt.",
     wartet_freigabe: "Dein Handy wird gerade vom Büro freigegeben. Du kannst trotzdem stempeln.",
     ok_freigabe: "Dein Handy wartet noch auf die Freigabe vom Büro.",
     f_geraet_abgelehnt: "Dieses Handy ist gesperrt. Bitte im Büro melden.",
@@ -210,7 +211,18 @@
     schlange_hinweis_pk: "Zum Senden einmal mit Face ID / Fingerabdruck bestätigen.",
     schlange_passkey: "Mit Face ID / Fingerabdruck senden",
     schlange_pk_nochmal: "Bitte noch einmal auf „Mit Face ID / Fingerabdruck senden“ tippen.",
-    f_passkey_noetig: "Zum Senden der gespeicherten Stempel bitte mit Face ID / Fingerabdruck bestätigen."
+    f_passkey_noetig: "Zum Senden der gespeicherten Stempel bitte mit Face ID / Fingerabdruck bestätigen.",
+    // 02.12.2026: Stabilisierung – eingestempelt-Hinweis, Handy vergisst, Kamera-Anleitung, Gehen-Rueckfrage
+    ok_merke: "Du bist jetzt eingestempelt. Erst zum Feierabend wieder an den Chip halten.",
+    vergisst_titel: "Dein Handy vergisst dich jedes Mal!",
+    vergisst_iphone: "So behebst du das: 1. In Safari unten auf das Tabs-Symbol (zwei Quadrate) tippen und von „Privat“ auf normale „Tabs“ wechseln. 2. Unten „Face ID einrichten“ antippen. Dann geht es beim nächsten Mal ohne Nummer und PIN.",
+    vergisst_android: "So behebst du das: 1. Den Inkognito-Tab schließen und Chrome normal öffnen. 2. Unten „Fingerabdruck einrichten“ antippen.",
+    vergisst_andere: "So behebst du das: Die Seite im normalen Browser-Fenster öffnen, nicht im privaten Fenster.",
+    kamera_iphone: "Kamera erlauben: Einstellungen → Apps → Safari → Kamera → „Erlauben“.",
+    kamera_android: "Kamera erlauben: In Chrome auf das Symbol links neben der Adresse tippen → Berechtigungen → Kamera → „Zulassen“.",
+    kamera_andere: "Kamera erlauben: In den Einstellungen des Browsers die Kamera für diese Seite auf „Erlauben“ stellen.",
+    gehen_rueckfrage: "Du bist erst seit {n} Min. eingestempelt. Wirklich ausstempeln? Dann noch einmal tippen.",
+    knopf_aus_wirklich: "Ja, ausstempeln"
   };
 
   var tr = {
@@ -379,6 +391,7 @@
     passkey_schon: "Face ID kurulamadı – lütfen büroya başvur. PIN ile kayıt yapmaya devam edersin.",
     passkey_nicht: "Face ID kurulmadı – PIN ile kayıt yapmaya devam edersin.",
     passkey_anbieten: "Face ID kurulsun mu? O zaman artık PIN gerekmez.",
+    passkey_anbieten_android: "Parmak izi kurulsun mu? O zaman artık PIN gerekmez.",
     pin_statt: "PIN ile kayıt yap",
     kam_titel: "Birazdan fotoğraf çekilecek",
     kam_gleich: "Kameraya göster: {geste}",
@@ -387,9 +400,9 @@
     geste_zwei: "✌️ İki parmak",
     geste_hand: "✋ Açık el",
     geste_finger: "☝️ İşaret parmağı yukarı",
-    kam_verweigert: "Fotoğrafsız devam – büro bunu kontrol eder.",
-    kam_fehler: "Kamera şu an çalışmıyor. Fotoğrafsız devam – büro bunu kontrol eder.",
-    ok_ohne_foto: "Fotoğrafsız kaydedildi – büro bunu kontrol eder.",
+    kam_verweigert: "Fotoğrafsız devam.",
+    kam_fehler: "Kamera şu an çalışmıyor. Fotoğrafsız devam.",
+    ok_ohne_foto: "Fotoğrafsız kaydedildi.",
     wartet_freigabe: "Telefonun şu an büro tarafından onaylanıyor. Yine de kayıt yapabilirsin.",
     ok_freigabe: "Telefonun hâlâ büronun onayını bekliyor.",
     f_geraet_abgelehnt: "Bu telefon engellendi. Lütfen büroya başvur.",
@@ -407,7 +420,18 @@
     schlange_hinweis_pk: "Göndermek için bir kez Face ID / parmak izi ile onayla.",
     schlange_passkey: "Face ID / parmak izi ile gönder",
     schlange_pk_nochmal: "Lütfen „Face ID / parmak izi ile gönder“ düğmesine bir kez daha dokun.",
-    f_passkey_noetig: "Kaydedilen kayıtları göndermek için lütfen Face ID / parmak izi ile onayla."
+    f_passkey_noetig: "Kaydedilen kayıtları göndermek için lütfen Face ID / parmak izi ile onayla.",
+    // 02.12.2026: Stabilisierung – eingestempelt-Hinweis, Handy vergisst, Kamera-Anleitung, Gehen-Rueckfrage
+    ok_merke: "Şu an mesaiye giriş yaptın. Telefonu ancak iş bitiminde tekrar çipe tut.",
+    vergisst_titel: "Telefonun seni her seferinde unutuyor!",
+    vergisst_iphone: "Şöyle düzeltirsin: 1. Safari'de alttaki sekme simgesine (iki kare) dokun ve „Özel“den normal „Sekmeler“e geç. 2. Alttaki „Face ID kur“a dokun. Böylece bir dahaki sefere numara ve PIN gerekmez.",
+    vergisst_android: "Şöyle düzeltirsin: 1. Gizli sekmeyi kapat ve Chrome'u normal aç. 2. Alttaki „Parmak izi kur“a dokun.",
+    vergisst_andere: "Şöyle düzeltirsin: Sayfayı gizli pencerede değil, normal tarayıcı penceresinde aç.",
+    kamera_iphone: "Kameraya izin ver: Ayarlar → Uygulamalar → Safari → Kamera → „İzin Ver“.",
+    kamera_android: "Kameraya izin ver: Chrome'da adresin solundaki simgeye dokun → İzinler → Kamera → „İzin ver“.",
+    kamera_andere: "Kameraya izin ver: Tarayıcı ayarlarında bu sayfa için kamerayı „İzin ver“ yap.",
+    gehen_rueckfrage: "Sadece {n} dakikadır mesaidesin. Gerçekten çıkış yapılsın mı? O zaman bir kez daha dokun.",
+    knopf_aus_wirklich: "Evet, çıkış yap"
   };
 
   var ro = {
@@ -576,6 +600,7 @@
     passkey_schon: "Face ID nu a putut fi configurat – te rog anunță-te la birou. Pontezi în continuare cu PIN.",
     passkey_nicht: "Face ID nu a fost configurat – pontezi în continuare cu PIN.",
     passkey_anbieten: "Configurezi Face ID? Atunci nu mai ai nevoie de PIN.",
+    passkey_anbieten_android: "Configurezi amprenta? Atunci nu mai ai nevoie de PIN.",
     pin_statt: "Pontează cu PIN",
     kam_titel: "Imediat se face o fotografie",
     kam_gleich: "Arată spre cameră: {geste}",
@@ -584,9 +609,9 @@
     geste_zwei: "✌️ Două degete",
     geste_hand: "✋ Palma deschisă",
     geste_finger: "☝️ Arătătorul în sus",
-    kam_verweigert: "Continuăm fără fotografie – biroul verifică.",
-    kam_fehler: "Camera nu merge acum. Continuăm fără fotografie – biroul verifică.",
-    ok_ohne_foto: "Pontat fără fotografie – biroul verifică.",
+    kam_verweigert: "Continuăm fără fotografie.",
+    kam_fehler: "Camera nu merge acum. Continuăm fără fotografie.",
+    ok_ohne_foto: "Pontat fără fotografie.",
     wartet_freigabe: "Telefonul tău este acum aprobat de birou. Poți ponta oricum.",
     ok_freigabe: "Telefonul tău încă așteaptă aprobarea biroului.",
     f_geraet_abgelehnt: "Acest telefon este blocat. Te rog anunță-te la birou.",
@@ -604,7 +629,18 @@
     schlange_hinweis_pk: "Pentru trimitere confirmă o dată cu Face ID / amprenta.",
     schlange_passkey: "Trimite cu Face ID / amprenta",
     schlange_pk_nochmal: "Te rog apasă încă o dată pe „Trimite cu Face ID / amprenta”.",
-    f_passkey_noetig: "Pentru a trimite pontajele salvate, te rog confirmă cu Face ID / amprenta."
+    f_passkey_noetig: "Pentru a trimite pontajele salvate, te rog confirmă cu Face ID / amprenta.",
+    // 02.12.2026: Stabilisierung – eingestempelt-Hinweis, Handy vergisst, Kamera-Anleitung, Gehen-Rueckfrage
+    ok_merke: "Acum ești pontat la intrare. Ține telefonul la cip din nou abia la sfârșitul programului.",
+    vergisst_titel: "Telefonul tău te uită de fiecare dată!",
+    vergisst_iphone: "Uite cum rezolvi: 1. În Safari, atinge jos simbolul pentru file (două pătrate) și treci de la „Privat” la „File” normale. 2. Atinge jos „Configurează Face ID”. Data viitoare merge fără număr și PIN.",
+    vergisst_android: "Uite cum rezolvi: 1. Închide fila incognito și deschide Chrome normal. 2. Atinge jos „Configurează amprenta”.",
+    vergisst_andere: "Uite cum rezolvi: Deschide pagina într-o fereastră normală a browserului, nu în fereastra privată.",
+    kamera_iphone: "Permite camera: Configurări → Aplicații → Safari → Cameră → „Permite”.",
+    kamera_android: "Permite camera: În Chrome atinge simbolul din stânga adresei → Permisiuni → Cameră → „Permite”.",
+    kamera_andere: "Permite camera: În setările browserului, pune camera pentru această pagină pe „Permite”.",
+    gehen_rueckfrage: "Ești pontat abia de {n} min. Sigur pontezi ieșirea? Atunci mai atinge o dată.",
+    knopf_aus_wirklich: "Da, pontează ieșirea"
   };
 
   var ru = {
@@ -773,6 +809,7 @@
     passkey_schon: "Не удалось настроить Face ID – обратитесь в офис. Вы продолжаете отмечаться с PIN.",
     passkey_nicht: "Face ID не настроен – вы продолжаете отмечаться с PIN.",
     passkey_anbieten: "Настроить Face ID? Тогда PIN больше не нужен.",
+    passkey_anbieten_android: "Настроить отпечаток пальца? Тогда PIN больше не нужен.",
     pin_statt: "Отметиться с PIN",
     kam_titel: "Сейчас будет сделано фото",
     kam_gleich: "Покажите в камеру: {geste}",
@@ -781,9 +818,9 @@
     geste_zwei: "✌️ Два пальца",
     geste_hand: "✋ Открытая ладонь",
     geste_finger: "☝️ Указательный палец вверх",
-    kam_verweigert: "Дальше без фото – офис это проверит.",
-    kam_fehler: "Камера сейчас не работает. Дальше без фото – офис это проверит.",
-    ok_ohne_foto: "Отмечено без фото – офис это проверит.",
+    kam_verweigert: "Дальше без фото.",
+    kam_fehler: "Камера сейчас не работает. Дальше без фото.",
+    ok_ohne_foto: "Отмечено без фото.",
     wartet_freigabe: "Ваш телефон сейчас проверяет офис. Отмечаться всё равно можно.",
     ok_freigabe: "Ваш телефон ещё ждёт подтверждения офиса.",
     f_geraet_abgelehnt: "Этот телефон заблокирован. Обратитесь в офис.",
@@ -801,7 +838,18 @@
     schlange_hinweis_pk: "Для отправки один раз подтвердите через Face ID / отпечаток пальца.",
     schlange_passkey: "Отправить с Face ID / отпечатком пальца",
     schlange_pk_nochmal: "Пожалуйста, нажмите ещё раз «Отправить с Face ID / отпечатком пальца».",
-    f_passkey_noetig: "Чтобы отправить сохранённые отметки, подтвердите через Face ID / отпечаток пальца."
+    f_passkey_noetig: "Чтобы отправить сохранённые отметки, подтвердите через Face ID / отпечаток пальца.",
+    // 02.12.2026: Stabilisierung – eingestempelt-Hinweis, Handy vergisst, Kamera-Anleitung, Gehen-Rueckfrage
+    ok_merke: "Приход отмечен. Снова прикладывайте телефон к чипу только в конце рабочего дня.",
+    vergisst_titel: "Ваш телефон каждый раз забывает вас!",
+    vergisst_iphone: "Как это исправить: 1. В Safari внизу нажмите значок вкладок (два квадрата) и переключитесь с «Частный доступ» на обычные «Вкладки». 2. Внизу нажмите «Настроить Face ID». Тогда в следующий раз номер и PIN не нужны.",
+    vergisst_android: "Как это исправить: 1. Закройте вкладку инкогнито и откройте Chrome как обычно. 2. Внизу нажмите «Настроить отпечаток пальца».",
+    vergisst_andere: "Как это исправить: откройте страницу в обычном окне браузера, а не в приватном.",
+    kamera_iphone: "Разрешить камеру: Настройки → Приложения → Safari → Камера → «Разрешить».",
+    kamera_android: "Разрешить камеру: в Chrome нажмите значок слева от адреса → Разрешения → Камера → «Разрешить».",
+    kamera_andere: "Разрешить камеру: в настройках браузера разрешите камеру для этой страницы.",
+    gehen_rueckfrage: "Вы отметили приход всего {n} мин. назад. Точно отметить уход? Тогда нажмите ещё раз.",
+    knopf_aus_wirklich: "Да, отметить уход"
   };
 
   var fa = {
@@ -970,6 +1018,7 @@
     passkey_schon: "Face ID راه‌اندازی نشد – لطفاً به دفتر مراجعه کنید. شما همچنان با پین ثبت می‌کنید.",
     passkey_nicht: "Face ID راه‌اندازی نشد – شما همچنان با پین ثبت می‌کنید.",
     passkey_anbieten: "Face ID راه‌اندازی شود؟ در این صورت دیگر به پین نیاز ندارید.",
+    passkey_anbieten_android: "اثر انگشت راه‌اندازی شود؟ در این صورت دیگر به پین نیاز ندارید.",
     pin_statt: "ثبت با پین",
     kam_titel: "الان یک عکس گرفته می‌شود",
     kam_gleich: "به دوربین نشان دهید: {geste}",
@@ -978,9 +1027,9 @@
     geste_zwei: "✌️ دو انگشت",
     geste_hand: "✋ دست باز",
     geste_finger: "☝️ انگشت اشاره بالا",
-    kam_verweigert: "ادامه بدون عکس – دفتر آن را بررسی می‌کند.",
-    kam_fehler: "دوربین الان کار نمی‌کند. ادامه بدون عکس – دفتر آن را بررسی می‌کند.",
-    ok_ohne_foto: "بدون عکس ثبت شد – دفتر آن را بررسی می‌کند.",
+    kam_verweigert: "ادامه بدون عکس.",
+    kam_fehler: "دوربین الان کار نمی‌کند. ادامه بدون عکس.",
+    ok_ohne_foto: "بدون عکس ثبت شد.",
     wartet_freigabe: "گوشی شما الان توسط دفتر تأیید می‌شود. با این حال می‌توانید ثبت کنید.",
     ok_freigabe: "گوشی شما هنوز منتظر تأیید دفتر است.",
     f_geraet_abgelehnt: "این گوشی مسدود است. لطفاً به دفتر مراجعه کنید.",
@@ -998,7 +1047,18 @@
     schlange_hinweis_pk: "برای ارسال، یک بار با Face ID / اثر انگشت تأیید کنید.",
     schlange_passkey: "ارسال با Face ID / اثر انگشت",
     schlange_pk_nochmal: "لطفاً یک بار دیگر روی «ارسال با Face ID / اثر انگشت» بزنید.",
-    f_passkey_noetig: "برای ارسال ثبت‌های ذخیره‌شده، لطفاً با Face ID / اثر انگشت تأیید کنید."
+    f_passkey_noetig: "برای ارسال ثبت‌های ذخیره‌شده، لطفاً با Face ID / اثر انگشت تأیید کنید.",
+    // 02.12.2026: Stabilisierung – eingestempelt-Hinweis, Handy vergisst, Kamera-Anleitung, Gehen-Rueckfrage
+    ok_merke: "ورود شما الان ثبت شد. فقط در پایان کار دوباره گوشی را نزدیک تراشه نگه دارید.",
+    vergisst_titel: "گوشی شما هر بار شما را فراموش می‌کند!",
+    vergisst_iphone: "راه حل: 1. در Safari پایین صفحه روی نماد زبانه‌ها (دو مربع) بزنید و از «خصوصی» به «زبانه‌ها»ی معمولی بروید. 2. پایین روی «راه‌اندازی Face ID» بزنید. دفعه بعد بدون شماره و پین کار می‌کند.",
+    vergisst_android: "راه حل: 1. زبانه ناشناس (Incognito) را ببندید و Chrome را معمولی باز کنید. 2. پایین روی «راه‌اندازی اثر انگشت» بزنید.",
+    vergisst_andere: "راه حل: صفحه را در پنجره معمولی مرورگر باز کنید، نه در پنجره خصوصی.",
+    kamera_iphone: "اجازه دوربین: تنظیمات ← برنامه‌ها ← Safari ← دوربین ← «اجازه دادن».",
+    kamera_android: "اجازه دوربین: در Chrome روی نماد کنار آدرس بزنید ← مجوزها ← دوربین ← «اجازه دادن».",
+    kamera_andere: "اجازه دوربین: در تنظیمات مرورگر، دوربین را برای این صفحه روی «اجازه دادن» بگذارید.",
+    gehen_rueckfrage: "ورود شما فقط {n} دقیقه پیش ثبت شد. واقعاً خروج ثبت شود؟ پس یک بار دیگر بزنید.",
+    knopf_aus_wirklich: "بله، ثبت خروج"
   };
 
   // Dari (Afghanistan) = Persisch mit den in Afghanistan üblichen Wörtern: Handy/Mobil -> مبایل, Nummer -> نمبر,

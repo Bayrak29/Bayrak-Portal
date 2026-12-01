@@ -10,6 +10,10 @@
 // (kein Datei-Feld, keine Galerie), wenn der Server es verlangt (foto/foto_bei_pin), Face ID / Fingerabdruck (Passkey,
 // rpId bayrak29.github.io) einrichten und zum Stempeln benutzen; Rueckfall immer mit PIN. Kamera verweigert -> trotzdem
 // stempeln (Server markiert). Ob und welche Geste: entscheidet NUR der Server.
+// 02.12.2026 (PLAN-STABILISIERUNG.md Kap. 8): Face ID nach Telefon-Anmeldung erst NACH dem Stempeln anbieten
+// (passkey_anbieten), „Du bist jetzt eingestempelt …“, „Dein Handy vergisst dich“ (vergisst), Kamera-Anleitung je
+// Handy-Art, Ausstempeln < 10 Min. nach dem Kommen nur mit zweitem Tipp, Versuchsprotokoll (Aktion protokoll,
+// fire-and-forget; alter Server antwortet 400 -> egal).
 (function () {
   // B5: nie eingebettet (iframe) laufen – Schutz gegen Clickjacking (GitHub Pages kann kein frame-ancestors senden).
   // Nichts anzeigen, nichts senden, keinen Chip-Code lesen.
@@ -22,6 +26,7 @@
   var L = window.StzLogik;
   var API = "https://vzrvncxmleshwgtbvrtc.supabase.co/functions/v1/stempel";
   var ZEITLIMIT_MS = 8000; // API 1.6: > 8 s = wie Netzfehler
+  var GEHEN_SPERRE_MS = 1500; // Gehen-Rueckfrage: zweiter Tipp fruehestens nach 1,5 s (kein Doppeltippen)
   var PIN_MERKEN_MS = 10 * 60 * 1000; // nur fuer automatisches Nachsenden, solange die Seite offen ist
   var NACHSENDEN_ALLE_MS = 30 * 1000; // Bauplan 6.3
   var K_GERAET = "stz_geraet";
@@ -206,6 +211,40 @@
 
   function fehlerAus(e) { return L.fehlerAuswerten(e.status, e.j, sprache); }
 
+  /**
+   * 02.12.2026 Versuchsprotokoll (G): einen Schritt zum Ticket melden. Fire-and-forget (keepalive, auch wenn die Seite
+   * gleich zugeht); Antwort und Fehler sind egal – alter Server antwortet 400, die Seite merkt davon nichts.
+   */
+  function protokoll(schritt, ticket) {
+    if (!L.tokenOk(ticket)) return;
+    try {
+      var p = fetch(API, {
+        method: "POST",
+        // text/plain = „einfache“ Anfrage ohne CORS-Preflight (manche Chrome lehnen keepalive + Preflight ab);
+        // der Server liest den Body unabhaengig vom Content-Type als JSON.
+        headers: { "Content-Type": "text/plain;charset=UTF-8" },
+        body: JSON.stringify({ aktion: "protokoll", ticket: ticket, schritt: schritt }),
+        cache: "no-store",
+        credentials: "omit",
+        referrerPolicy: "no-referrer",
+        mode: "cors",
+        keepalive: true
+      });
+      if (p && typeof p.then === "function") p.then(function () { /* egal */ }, function () { /* egal */ });
+    } catch (e) { /* egal */ }
+  }
+  /** Handy-Art fuer Anleitungen: "iphone" | "android" | "andere". */
+  function plattform() {
+    try { return L.plattform(navigator.userAgent); } catch (e) { return "andere"; }
+  }
+  var ANLEITUNG = {
+    passkey: { iphone: "passkey_anbieten", android: "passkey_anbieten_android", andere: "passkey_anbieten" },
+    vergisst: { iphone: "vergisst_iphone", android: "vergisst_android", andere: "vergisst_andere" },
+    kamera: { iphone: "kamera_iphone", android: "kamera_android", andere: "kamera_andere" }
+  };
+  /** Text-Schluessel der Anleitung (vergisst | kamera) fuer die Handy-Art. */
+  function anleitung(art, pf) { return ANLEITUNG[art][pf] || ANLEITUNG[art].andere; }
+
   // ---------- Bedienung sperren waehrend einer Anfrage ----------
   var beschaeftigt = false;
   function sperren(an) {
@@ -238,6 +277,7 @@
     if (v) {
       v.ticket = null; v.bis = 0; v.timer = null; v.pinAnmeldung = null;
       v.foto = null; v.fotoVerlangt = false; v.info = null; v.pinStatt = false;
+      v.gehenOk = false; v.kameraHilfe = false;
     }
   }
 
@@ -258,6 +298,7 @@
     if (Date.now() <= v.bis) return false;
     if (aktuell !== "s-pin" && aktuell !== "s-wer" && aktuell !== "s-telefon" && aktuell !== "s-neu" &&
         aktuell !== "s-fehler" && aktuell !== "s-passkey") return false;
+    if (v.gehenOk) protokoll("gehen_abgebrochen", v.ticket); // Rueckfrage gesehen, nicht ausgestempelt
     zeigeFehler({ art: "neu_chip", code: "abgelaufen", rest: null, server: "" });
     return true;
   }
@@ -276,8 +317,14 @@
   function zeigeOk(j) {
     // Foto war verlangt, kam aber nicht an (verweigert/Kamera kaputt/Netz) -> orange Zeile; der Server hat trotzdem gestempelt
     var ohneFoto = !!v && !!v.fotoVerlangt && (j.foto_ok === false || (j.foto_ok !== true && v.foto !== "ok"));
-    // nach einem PIN-Stempel einmal je Seitenaufruf anbieten: „Face ID einrichten?“ (Kap. 7.3)
-    var anbieten = !!v && v.weg === "pin" && !!v.tipp && v.tipp.passkey_anbieten === true && kannPk && !pkAngeboten;
+    // nach einem PIN-Stempel einmal je Seitenaufruf anbieten: „Face ID einrichten?“ (Kap. 7.3). Seit 02.12.2026 auch
+    // gleich nach der Anmeldung mit Nummer + PIN (neuer Server: passkey_anbieten in „bereit“, v.weg ist dann "pin").
+    var pkWunsch = !!v && v.weg === "pin" && !!v.tipp && v.tipp.passkey_anbieten === true && !pkAngeboten;
+    var anbieten = pkWunsch && kannPk;
+    // vor vorgangEnde merken (setzt foto/ticket zurueck)
+    var verweigert = !!v && v.foto === "verweigert";
+    var vergisst = !!v && !!v.tipp && v.tipp.vergisst === true;
+    okTicket = v && L.tokenOk(v.ticket) ? v.ticket : null;
     vorgangEnde();
     vorgangAusSchlange();
     if (j.geraet) geraetSetzen(j.geraet);
@@ -293,12 +340,21 @@
       return schon ? T("schon_kurz") + (hallo ? " " + hallo : "") : hallo;
     });
     $("ok-wartet").classList.toggle("versteckt", !j.wartet);
+    // 02.12.2026: nach dem Einstempeln deutlich: erst zum Feierabend wieder an den Chip
+    $("ok-merke").classList.toggle("versteckt", !(j.art === "kommen" && !schon));
+    var pf = plattform();
+    textSetzen("ok-vergisst-text", vergisst ? function () { return T(anleitung("vergisst", pf)); } : null);
+    $("ok-vergisst").classList.toggle("versteckt", !vergisst);
+    textSetzen("ok-kamera", verweigert ? function () { return T(anleitung("kamera", pf)); } : null);
+    $("ok-kamera").classList.toggle("versteckt", !verweigert);
     $("ok-ohne-foto").classList.toggle("versteckt", !ohneFoto);
     $("ok-freigabe").classList.toggle("versteckt", j.wartet_freigabe !== true);
     $("ok-passkey").classList.add("versteckt");
     feldFehler("ok-info", null);
     zeige("s-ok");
+    if (vergisst) protokoll("vergisst_gezeigt", okTicket);
     if (anbieten) passkeyAnbieten();
+    else if (pkWunsch) { pkAngeboten = true; protokoll("passkey_nicht_moeglich", okTicket); }
   }
 
   // ---------- 1. tippen ----------
@@ -352,6 +408,13 @@
     var info = v.info; // einmalige Meldung (z. B. „Ohne Foto weiter …“, „Face ID ist eingerichtet …“)
     v.info = null;
     feldFehler("pin-info", info ? function () { return T(info); } : null);
+    // 02.12.2026: Kamera verweigert -> darunter, wie man die Kamera erlaubt (je Handy-Art)
+    var pf = v.kameraHilfe ? plattform() : null;
+    v.kameraHilfe = false;
+    feldFehler("pin-kamera", pf ? function () { return T(anleitung("kamera", pf)); } : null);
+    // Gehen-Rueckfrage (< 10 Min. nach dem Kommen) gilt nur fuer diesen Bildschirm
+    v.gehenOk = false;
+    feldFehler("pin-rueckfrage", null);
     $("pin").value = "";
     feldFehler("pin-fehler", null);
     var n = mitPin && !pk && geraet() ? schlangeBereit().length : 0;
@@ -430,6 +493,21 @@
   function pinLos() {
     if (beschaeftigt || ablaufPruefen()) return;
     if (!v || !v.ticket) { zeigeFehler({ art: "neu_chip", schluessel: "chip_nochmal" }); return; }
+    // 02.12.2026 (H): Ausstempeln weniger als 10 Min. nach dem Kommen -> erst fragen, der zweite Tipp stempelt.
+    // Ganz vorne (vor Face ID): der zweite Tipp ist ein neuer Klick, Face ID bekommt dort seine Geste.
+    // Zweiter Tipp erst ab 1,5 s nach der Rueckfrage – versehentliches Doppeltippen stempelt nicht aus.
+    if (v.gehenOk && Date.now() < (v.gehenAb || 0)) return;
+    if (!v.gehenOk && L.zustand(v.tipp).ein) {
+      var min = L.minutenSeit(v.tipp && v.tipp.seit, new Date());
+      if (min !== null && min < 10) {
+        v.gehenOk = true;
+        v.gehenAb = Date.now() + GEHEN_SPERRE_MS;
+        feldFehler("pin-rueckfrage", function () { return T("gehen_rueckfrage", { n: min }); });
+        textSetzen("pin-los", function () { return T("knopf_aus_wirklich"); });
+        protokoll("gehen_rueckfrage", v.ticket);
+        return;
+      }
+    }
     var plan = knopfPlan();
     // Face ID / Fingerabdruck: navigator.credentials.get MUSS direkt im Klick laufen (Safari verlangt die Geste)
     if (plan.weg === "passkey") { passkeyStempeln(plan.geste); return; }
@@ -478,12 +556,13 @@
     Promise.resolve(p).then(function (cred) {
       sperren(false);
       var json = L.credentialZuJson(cred);
-      if (!json) { feldFehlerT("pin-fehler", "passkey_abbruch"); return; }
+      if (!json) { feldFehlerT("pin-fehler", "passkey_abbruch"); protokoll("passkey_abbruch", v.ticket); return; }
       fotoDann(geste, function () { stempeln({ passkey: json }); });
     }, function () {
       // abgebrochen / nicht erkannt: gleicher Bildschirm, Knopf = nochmal, darunter „Mit PIN stempeln“
       sperren(false);
       feldFehlerT("pin-fehler", "passkey_abbruch");
+      protokoll("passkey_abbruch", v.ticket);
     });
   }
 
@@ -632,6 +711,7 @@
           v.foto = r.fehlt === "verweigert" ? "verweigert" : "fehler";
         }
         if (v.foto !== "ok") v.info = v.foto === "verweigert" ? "kam_verweigert" : "kam_fehler";
+        v.kameraHilfe = v.foto === "verweigert"; // 02.12.2026: Anleitung „Kamera erlauben“ darunter
         weiter();
       });
     });
@@ -787,18 +867,24 @@
       pkOpt = opt;
       if (!opt) { einrichtungWeiter(); return; }
       zeige("s-passkey");
+      protokoll("passkey_angeboten", v.ticket);
     });
   }
 
   // Nach einem PIN-Stempel: einmal „Face ID einrichten?“ anbieten (Knopf auf dem Ergebnis-Bildschirm)
   var pkAngeboten = false;
   var okPkOpt = null;
+  var okTicket = null; // Ticket des Stempels auf dem Ergebnis-Bildschirm (fuer das Versuchsprotokoll)
   function passkeyAnbieten() {
     pkAngeboten = true;
     passkeyOptionenHolen(function (opt) {
       if (!opt || aktuell !== "s-ok") return;
       okPkOpt = opt;
+      // Android: „Fingerabdruck einrichten?“ statt „Face ID einrichten?“
+      var pf = plattform();
+      textSetzen("ok-passkey", function () { return T(anleitung("passkey", pf)); });
       $("ok-passkey").classList.remove("versteckt");
+      protokoll("passkey_angeboten", okTicket);
     });
   }
 
@@ -1179,6 +1265,7 @@
     var opt = pkOpt;
     pkOpt = null;
     passkeyErstellen(opt, function (r) {
+      protokoll("passkey_" + r, v.ticket); // fertig | schon | abbruch | nicht
       v.info = passkeyMeldung(r);
       einrichtungWeiter();
     });
@@ -1186,6 +1273,7 @@
   $("passkey-nein").addEventListener("click", function () {
     if (beschaeftigt || ablaufPruefen()) return;
     pkOpt = null;
+    protokoll("passkey_nein", v && v.ticket); // „Geht nicht“ getippt (bewusst abgelehnt)
     einrichtungWeiter();
   });
   $("ok-passkey").addEventListener("click", function () {
@@ -1194,6 +1282,7 @@
     okPkOpt = null;
     $("ok-passkey").classList.add("versteckt");
     passkeyErstellen(opt, function (r) {
+      protokoll("passkey_" + r, okTicket); // fertig | schon | abbruch | nicht
       var k = passkeyMeldung(r);
       feldFehler("ok-info", k ? function () { return T(k); } : null);
     });

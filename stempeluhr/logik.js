@@ -551,9 +551,34 @@
     }
     if (j.schritt === "bereit") {
       if (!z.fotoErledigt && fotoGeste(j.foto)) return { schritt: "foto", geste: fotoGeste(j.foto) };
-      if (j.passkey_moeglich === true && z.kannPasskey && !z.passkeyGefragt) return { schritt: "passkey" };
+      // 02.12.2026: neuer Server (passkey_anbieten) -> Face ID erst NACH dem Stempeln anbieten (OK-Bildschirm)
+      if (j.passkey_moeglich === true && j.passkey_anbieten !== true && z.kannPasskey && !z.passkeyGefragt) {
+        return { schritt: "passkey" };
+      }
     }
     return { schritt: "knopf" };
+  }
+
+  /** 02.12.2026: Handy-Art fuer Anleitungen (Kamera erlauben, Privatmodus): "iphone" (auch iPad), "android", "andere". */
+  function plattform(ua) {
+    var u = typeof ua === "string" ? ua : "";
+    if (/iPhone|iPad|iPod/.test(u)) return "iphone";
+    if (/Android/i.test(u)) return "android";
+    return "andere";
+  }
+
+  /**
+   * 02.12.2026: Minuten seit dem Einstempeln. seit = "HH:MM" (heute, vom Server). Mit Datum („22:05 (22.11.)“),
+   * leer, unlesbar oder in der Zukunft -> null (dann keine Rueckfrage).
+   */
+  function minutenSeit(seit, jetzt) {
+    if (typeof seit !== "string") return null;
+    var m = /^([0-9]{2}):([0-9]{2})$/.exec(seit);
+    if (!m || !(jetzt instanceof Date) || isNaN(jetzt.getTime())) return null;
+    var h = Number(m[1]), mi = Number(m[2]);
+    if (h > 23 || mi > 59) return null;
+    var d = jetzt.getHours() * 60 + jetzt.getMinutes() - (h * 60 + mi);
+    return d < 0 ? null : d;
   }
 
   /** Naechste JPEG-Qualitaet: passt -> {ok}, zu gross -> {q: kleiner}, auch bei 0.35 zu gross -> {aufgeben}. */
@@ -588,6 +613,8 @@
     kannPasskey: kannPasskey,
     fotoGeste: fotoGeste,
     naechsterSchritt: naechsterSchritt,
+    plattform: plattform,
+    minutenSeit: minutenSeit,
     fotoQualitaet: fotoQualitaet,
     bildText: bildText,
     SCHLANGE_MAX: SCHLANGE_MAX,

@@ -9,7 +9,7 @@
 <meta name="format-detection" content="telephone=no">
 <meta name="theme-color" content="#1f3a5f">
 <title>Stempeluhr MTU</title>
-<link rel="stylesheet" href="style.css?v=6">
+<link rel="stylesheet" href="style.css?v=7">
 </head>
 <body>
 <!-- Texte: Inhalt hier = Deutsch (Rueckfall ohne JavaScript). data-t = Schluessel in texte.js. -->
@@ -53,8 +53,16 @@
     <div id="ok-symbol" class="haken">✓</div>
     <h2 id="ok-titel" class="mitte riesig"></h2>
     <p id="ok-text" class="mitte"></p>
+    <!-- 02.12.2026: nach dem Einstempeln deutlich sagen, dass man erst zum Feierabend wieder dranhaelt -->
+    <p id="ok-merke" class="merke versteckt" data-t="ok_merke">Du bist jetzt eingestempelt. Erst zum Feierabend wieder an den Chip halten.</p>
+    <!-- 02.12.2026: Server meldet „Handy vergisst dich“ (Privatmodus?) -> grosse Anleitung je Handy-Art -->
+    <div id="ok-vergisst" class="gross-hinweis versteckt" role="alert">
+      <p class="gross-titel" data-t="vergisst_titel">Dein Handy vergisst dich jedes Mal!</p>
+      <p id="ok-vergisst-text"></p>
+    </div>
     <p id="ok-wartet" class="hinweis versteckt" data-t="ok_wartet">Danke, du bist angemeldet – Mustafa bestätigt dich noch.</p>
-    <p id="ok-ohne-foto" class="hinweis orange-zeile versteckt" data-t="ok_ohne_foto">Ohne Foto gestempelt – das Büro prüft das.</p>
+    <p id="ok-ohne-foto" class="hinweis orange-zeile versteckt" data-t="ok_ohne_foto">Ohne Foto gestempelt.</p>
+    <p id="ok-kamera" class="hinweis versteckt"></p>
     <p id="ok-freigabe" class="hinweis versteckt" data-t="ok_freigabe">Dein Handy wartet noch auf die Freigabe vom Büro.</p>
     <button id="ok-passkey" class="knopf zweit versteckt" type="button" data-t="passkey_anbieten">Face ID einrichten? Dann brauchst du keine PIN mehr.</button>
     <p id="ok-info" class="hinweis versteckt" role="status"></p>
@@ -69,12 +77,15 @@
     <p id="pin-zustand" class="zustand mitte"></p>
     <p id="pin-wartet" class="hinweis versteckt" data-t="wartet_freigabe">Dein Handy wird gerade vom Büro freigegeben. Du kannst trotzdem stempeln.</p>
     <p id="pin-info" class="hinweis versteckt" role="status"></p>
+    <p id="pin-kamera" class="hinweis versteckt"></p>
     <div id="pin-block">
       <label for="pin" class="feldname mitte" data-t="pin_feld">Deine PIN</label>
       <input id="pin" class="pin" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="go" dir="ltr">
     </div>
     <p id="pin-fehler" class="fehlertext versteckt" role="alert"></p>
     <p id="pin-schlange" class="klein mitte versteckt"></p>
+    <!-- 02.12.2026: Ausstempeln weniger als 10 Min. nach dem Einstempeln -> erst nach zweitem Tipp -->
+    <p id="pin-rueckfrage" class="gross-hinweis versteckt" role="alert"></p>
     <button id="pin-los" class="knopf gross-knopf" type="button">Einstempeln</button>
     <!-- Passkey-Modus (Face ID / Fingerabdruck): Rueckfall mit PIN, dann immer mit Foto (Server: foto_bei_pin) -->
     <button id="pin-statt" class="link versteckt" type="button" data-t="pin_statt">Mit PIN stempeln</button>
@@ -219,8 +230,8 @@
     <p data-t="ds_handy">Neues Handy? „Ich war schon angemeldet“. PIN vergessen? Bitte im Büro melden.</p>
   </details>
 </main>
-<script src="texte.js?v=6"></script>
-<script src="logik.js?v=6"></script>
-<script src="app.js?v=6"></script>
+<script src="texte.js?v=7"></script>
+<script src="logik.js?v=7"></script>
+<script src="app.js?v=7"></script>
 </body>
 </html>
