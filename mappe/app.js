@@ -585,7 +585,7 @@
   }
 
   // ---------------- Bausteine: Termine und Beteiligte ----------------
-  // Termine-Liste: je Zeile Von/Bis/×, "+ weiteren Termin", "Wöchentlich wiederholen: N-mal".
+  // Termine-Liste: je Zeile Von/Bis/×, "+ weiteren Termin" (Mustafa 02.12.: kein "Wöchentlich wiederholen").
   // idVorsatz "blatt": erste Zeile bekommt die ids blatt-von/blatt-bis. beiAenderung(): z. B. Rückfrage zurücksetzen.
   function terminEditor(box, start, idVorsatz, beiAenderung) {
     box.textContent = "";
@@ -648,29 +648,6 @@
     });
     werkzeug.appendChild(plus);
     box.appendChild(werkzeug);
-
-    var wdh = el("div", "termin-werkzeug");
-    var wl = el("label", "klein", "Wöchentlich wiederholen:");
-    var anzahl = el("input");
-    anzahl.type = "number"; anzahl.min = "2"; anzahl.max = "20"; anzahl.value = "3"; anzahl.inputMode = "numeric";
-    anzahl.id = (idVorsatz || "t" + Math.floor(Math.random() * 1e6)) + "-wdh";
-    wl.htmlFor = anzahl.id;
-    var mal = el("span", "klein", "-mal");
-    var los = el("button", "knopf leise", "Anwenden");
-    los.type = "button";
-    los.addEventListener("click", function () {
-      var n = parseInt(anzahl.value, 10);
-      if (!(n >= 2 && n <= 20)) { toast("Bitte 2 bis 20 eingeben."); return; }
-      var erste = zeilen[0];
-      if (!erste.von.value || !erste.bis.value || erste.bis.value < erste.von.value) { toast("Bitte zuerst den ersten Termin richtig ausfüllen."); return; }
-      var v0 = erste.von.value, dauer = tageZwischen(erste.von.value, erste.bis.value);
-      while (zeilen.length) { liste.removeChild(zeilen.pop().zeile); }
-      for (var i = 0; i < n; i++) zeileNeu({ von: plusTage(v0, 7 * i), bis: plusTage(v0, 7 * i + dauer) });
-      nummerieren(); geaendert();
-      toast(n + " Termine im Wochenabstand angelegt – einzeln änderbar.");
-    });
-    wdh.appendChild(wl); wdh.appendChild(anzahl); wdh.appendChild(mal); wdh.appendChild(los);
-    box.appendChild(wdh);
 
     return {
       // [{von,bis}] oder {fehler}
