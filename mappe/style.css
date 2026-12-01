@@ -64,8 +64,9 @@ p { overflow-wrap: anywhere; }
   display: flex; align-items: center; gap: .6rem;
 }
 .kopf-text { flex: 1; min-width: 0; }
-.top .t { font-family: var(--display); font-size: 1.35rem; font-weight: 700; line-height: 1.1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.top .s { font-size: .8rem; opacity: .85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Kopf bricht um statt abzuschneiden (große Schrift) */
+.top .t { font-family: var(--display); font-size: 1.35rem; font-weight: 700; line-height: 1.1; overflow-wrap: anywhere; }
+.top .s { font-size: .8rem; opacity: .85; overflow-wrap: anywhere; }
 .zurueck { flex: none; background: none; border: 0; color: inherit; font-size: 2rem; line-height: 1; padding: 0 .4rem .25rem 0; cursor: pointer; }
 
 /* ---------- Leisten ---------- */
@@ -86,7 +87,7 @@ p { overflow-wrap: anywhere; }
 
 main {
   max-width: 640px; margin: 0 auto;
-  padding: .75rem max(.75rem, env(safe-area-inset-right, 0px)) calc(6rem + env(safe-area-inset-bottom, 0px)) max(.75rem, env(safe-area-inset-left, 0px));
+  padding: .75rem max(.75rem, env(safe-area-inset-right, 0px)) calc(96px + 1.5rem + env(safe-area-inset-bottom, 0px)) max(.75rem, env(safe-area-inset-left, 0px));
 }
 .seite { display: flex; flex-direction: column; gap: .75rem; min-width: 0; }
 .mitte-seite { padding-top: 1.5rem; max-width: 420px; margin: 0 auto; }
@@ -120,8 +121,8 @@ main {
 .tab.an { background: var(--fg); color: var(--bg); border-color: var(--fg); }
 
 .werkzeug { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
-.umschalter { flex: 1 1 12rem; min-width: 0; display: grid; grid-template-columns: 1fr 1fr 1fr; background: var(--card); border: 1px solid var(--line); border-radius: .6rem; padding: 3px; gap: 3px; }
-.um { min-width: 0; border: 0; background: none; border-radius: .45rem; padding: .45rem .2rem; font-weight: 700; color: var(--muted); cursor: pointer; font-family: var(--display); font-size: 1rem; overflow: hidden; text-overflow: ellipsis; }
+.umschalter { flex: 1 1 12rem; min-width: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 4.6em), 1fr)); background: var(--card); border: 1px solid var(--line); border-radius: .6rem; padding: 3px; gap: 3px; }
+.um { min-width: 0; border: 0; background: none; border-radius: .45rem; padding: .45rem .2rem; font-weight: 700; color: var(--muted); cursor: pointer; font-family: var(--display); font-size: 1rem; overflow-wrap: anywhere; }
 .um.an { background: var(--navy); color: var(--top-ink); }
 .rund { flex: none; width: 2.5rem; height: 2.5rem; border-radius: 50%; border: 1px solid var(--line); background: var(--card); font-size: 1.2rem; cursor: pointer; }
 
@@ -132,6 +133,7 @@ main {
 .karte.rot { border-left-color: var(--rot); } .karte.gelb { border-left-color: var(--gelb); }
 .karte.gruen { border-left-color: var(--gruen); } .karte.blau { border-left-color: var(--blau); }
 .karte .titel { font-weight: 700; min-width: 0; overflow-wrap: anywhere; }
+.neu-punkt { display: inline-block; width: .55rem; height: .55rem; border-radius: 50%; background: var(--blau); margin-left: .4rem; vertical-align: middle; }
 .meta { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; font-size: .82rem; color: var(--muted); min-width: 0; overflow-wrap: anywhere; }
 .pill { font-size: .76rem; font-weight: 700; padding: .1rem .5rem; border-radius: .6rem; max-width: 100%; overflow-wrap: anywhere; }
 .p-rot { background: var(--rot-bg); color: var(--rot); } .p-gelb { background: var(--gelb-bg); color: var(--gelb); }
@@ -186,6 +188,90 @@ textarea { resize: vertical; }
 .mini.rot { border-left-color: var(--rot); } .mini.gelb { border-left-color: var(--gelb); }
 .mini.gruen { border-left-color: var(--gruen); } .mini.blau { border-left-color: var(--blau); }
 
+/* Monats-Agenda unter dem Raster: volle Schrift */
+.kal-tag.gewaehlt { box-shadow: inset 0 0 0 2px var(--navy); }
+#agenda-titel { margin-top: 1rem; }
+.agenda-tag { background: var(--card); border: 1px solid var(--line); border-radius: .6rem; padding: .5rem .6rem; display: flex; flex-direction: column; gap: .35rem; scroll-margin-top: 5.5rem; min-width: 0; }
+.agenda-tag.markiert { border-color: var(--navy); box-shadow: inset 4px 0 0 var(--navy); }
+.agenda-tag.heute .agenda-kopf b::after { content: " · heute"; color: var(--muted); font-weight: 600; }
+.agenda-kopf { display: flex; justify-content: space-between; align-items: center; gap: .5rem; flex-wrap: wrap; }
+.agenda-kopf b { font-family: var(--display); font-size: 1.1rem; }
+.agenda-plus { background: none; border: 1px dashed var(--line); border-radius: .4rem; padding: .25rem .6rem; color: var(--muted); cursor: pointer; font: inherit; font-size: .85rem; }
+.agenda-eintrag { display: flex; flex-direction: column; gap: .1rem; width: 100%; min-width: 0; text-align: left; cursor: pointer; font: inherit; color: var(--fg);
+  background: var(--gelb-bg); border: 0; border-left: 4px solid var(--gelb); border-radius: .35rem; padding: .4rem .55rem; overflow-wrap: anywhere; }
+.agenda-eintrag.gruen { background: var(--gruen-bg); border-left-color: var(--gruen); }
+.agenda-eintrag.rot { background: var(--rot-bg); border-left-color: var(--rot); color: var(--rot); }
+.agenda-eintrag .klein { color: var(--muted); }
+.agenda-leer { color: var(--muted); }
+.mitmachen-klein { align-self: flex-start; background: var(--card); border: 1px solid var(--navy); color: var(--navy); border-radius: 1rem;
+  padding: .2rem .7rem; font: inherit; font-size: .8rem; font-weight: 600; cursor: pointer; }
+
+/* ---------- Kalender: Monat als Kacheln (Entwurf Abschnitt 5) ---------- */
+.monat { display: grid; grid-template-columns: 1.1rem repeat(7, minmax(0, 1fr)); gap: 1px; font-size: .8rem; margin-inline: -.35rem; }
+.kal-kopf { text-align: center; font-weight: 700; color: var(--muted); padding: 2px 0; font-size: .75rem; min-width: 0; overflow: hidden; }
+.kal-kopf.kw-kopf { font-size: .55rem; }
+.kal-kw { color: var(--muted); font-size: .62rem; display: flex; align-items: flex-start; justify-content: center; padding-top: .3rem; min-width: 0; }
+.kal-tag {
+  background: var(--card); border: 1px solid var(--line); border-radius: .3rem; min-height: 3.8rem; padding: 1px;
+  display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow: hidden; text-align: left; cursor: pointer; font: inherit; color: inherit;
+}
+.kal-tag.we { background: var(--phone); }
+.kal-tag.heute { outline: 2px solid var(--accent); outline-offset: -1px; }
+.kal-tag.aus { opacity: .45; }
+.kal-d { font-weight: 700; font-size: .75rem; display: flex; align-items: center; gap: 3px; }
+.chip { display: block; border-radius: 3px; padding: 1px 2px; font-size: .6rem; line-height: 1.25; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 600; min-width: 0; max-width: 100%; }
+/* Monats-Chips: lesbar (mind. 11 px), nur Ort-Kürzel + Personenkürzel; zu eng -> nur Personenkürzel */
+.chip-kal { display: flex; width: 100%; font-size: max(.6875rem, 11px); font-weight: 700; letter-spacing: -.02em; padding: 1px 1px 1px 3px; border: 0; cursor: pointer;
+  font-family: inherit; text-overflow: clip; text-align: left; }
+.chip-kal .chip-ort, .chip-kal .chip-wer { flex: none; }
+.chip-kal.eng .chip-ort { display: none; }
+.legende-text { margin: .5rem 0 0; }
+.c-gelb { background: var(--gelb-bg); color: var(--fg); box-shadow: inset 3px 0 0 var(--gelb); }
+.c-gruen { background: var(--gruen-bg); color: var(--fg); box-shadow: inset 3px 0 0 var(--gruen); }
+.c-rot { background: var(--rot-bg); color: var(--rot); }
+.chip-mehr { font-size: max(.6875rem, 11px); color: var(--muted); font-weight: 800; padding-left: 2px; }
+.fristpunkt { width: .45rem; height: .45rem; border-radius: 50%; background: var(--rot); display: inline-block; flex: none; }
+.legende { margin: .5rem 0; }
+.legende-frist { display: inline-flex; align-items: center; gap: .3rem; }
+.ungeplant { cursor: default; }
+.ungeplant .eintrag { text-align: left; color: var(--fg); padding: .25rem 0; border-top: 1px solid var(--line); }
+
+/* Blatt von unten */
+.blatt-hg { position: fixed; inset: 0; background: rgba(0,0,0,.35); z-index: 25; }
+.blatt {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 26; max-height: 88vh; overflow-y: auto;
+  background: var(--card); border-radius: 1rem 1rem 0 0; box-shadow: 0 -4px 16px rgba(0,0,0,.25);
+  padding: .9rem max(.9rem, env(safe-area-inset-right, 0px)) calc(.9rem + env(safe-area-inset-bottom, 0px)) max(.9rem, env(safe-area-inset-left, 0px));
+  display: flex; flex-direction: column; gap: .6rem; max-width: 640px; margin: 0 auto;
+}
+.blatt-kopf { display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
+.blatt-kopf b { font-family: var(--display); font-size: 1.2rem; min-width: 0; overflow-wrap: anywhere; }
+/* Termine (Liste mit Von/Bis/×) und Beteiligte */
+.termin-zeile { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: .35rem; align-items: end; }
+.termin-zeile .feld input { padding: .45rem .4rem; }
+.termin-weg { flex: none; width: 2.4rem; height: 2.4rem; border-radius: .4rem; border: 1px solid var(--line); background: var(--card); color: var(--rot); font-size: 1.2rem; cursor: pointer; }
+.termin-werkzeug { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
+.termin-werkzeug input { width: 4rem; padding: .4rem; border: 1px solid var(--line); border-radius: .4rem; background: var(--card); font-size: max(1rem, 16px); }
+.termin-werkzeug .knopf { width: auto; padding: .45rem .7rem; font-size: .9rem; }
+.dabei-liste { display: flex; flex-wrap: wrap; gap: .35rem .8rem; }
+.dabei-liste label { display: inline-flex; gap: .35rem; align-items: center; min-width: 0; overflow-wrap: anywhere; cursor: pointer; }
+.dabei-liste input { width: 1.2rem; height: 1.2rem; accent-color: var(--navy); }
+.termin-uebersicht { background: var(--card); border: 1px solid var(--line); border-radius: .6rem; padding: .5rem .7rem; overflow-wrap: anywhere; }
+.termin-uebersicht ul { margin: .2rem 0 0; padding-left: 1.2rem; }
+
+/* "An diesem Tag": als Knopf erkennbar (Rahmen + Pfeil) */
+.tag-eintrag { display: flex; align-items: center; gap: .5rem; width: 100%; min-width: 0; text-align: left; cursor: pointer;
+  background: var(--card); color: var(--fg); border: 1px solid var(--line); border-radius: .4rem; padding: .5rem .6rem; font: inherit; }
+.tag-eintrag.frist { border-color: var(--rot); color: var(--rot); font-weight: 600; }
+.tag-eintrag-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.tag-eintrag-pfeil { flex: none; font-size: 1.3rem; line-height: 1; color: var(--muted); }
+.wahl { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; border: 1px solid var(--line); border-radius: .4rem; padding: .5rem .6rem; background: var(--card); text-align: left; cursor: pointer; width: 100%; min-width: 0; font: inherit; color: inherit; }
+.wahl > span { min-width: 0; overflow-wrap: anywhere; }
+.wahl .wahl-text { flex: 1 1 8rem; }
+.wahl.an { border-color: var(--navy); background: var(--blau-bg); }
+.punkt { width: .8rem; height: .8rem; border-radius: 50%; border: 2px solid var(--line); flex: none; }
+.wahl.an .punkt { border-color: var(--navy); background: var(--navy); }
+
 /* ---------- Woche ---------- */
 .wochen-kopf { display: flex; justify-content: space-between; align-items: center; gap: .5rem; margin: .6rem 0; }
 .tag { background: var(--card); border: 1px solid var(--line); border-radius: .6rem; padding: .5rem .7rem; display: flex; flex-wrap: wrap; gap: .3rem .6rem; min-width: 0; }
@@ -195,6 +281,7 @@ textarea { resize: vertical; }
 .tag-eintraege { flex: 1 1 10rem; min-width: 0; display: flex; flex-direction: column; gap: .2rem; font-size: .86rem; color: var(--muted); text-align: right; }
 .eintrag { background: none; border: 0; padding: 0; text-align: right; color: inherit; cursor: pointer; min-width: 0; overflow-wrap: anywhere; }
 .eintrag.frist { color: var(--rot); font-weight: 600; }
+.eintrag.links { text-align: left; }
 
 /* ---------- Auftrag ---------- */
 .beschreibung { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }

@@ -15,7 +15,7 @@
 <link rel="manifest" href="manifest.webmanifest?v=1">
 <link rel="apple-touch-icon" href="apple-touch-icon.png?v=1">
 <link rel="icon" type="image/png" href="icon-192.png?v=1">
-<link rel="stylesheet" href="style.css?v=1">
+<link rel="stylesheet" href="style.css?v=8">
 </head>
 <body>
 
@@ -123,7 +123,7 @@
       <div class="umschalter" role="tablist" aria-label="Ansicht">
         <button type="button" class="um" data-ansicht="liste">Liste</button>
         <button type="button" class="um" data-ansicht="tafel">Tafel</button>
-        <button type="button" class="um" data-ansicht="woche">Woche</button>
+        <button type="button" class="um" data-ansicht="kalender">Kalender</button>
       </div>
       <button id="neu-laden" type="button" class="rund" aria-label="Neu laden" title="Neu laden">↻</button>
     </div>
@@ -147,13 +147,21 @@
       </div>
     </div>
 
-    <div id="v-woche" class="versteckt">
-      <div class="wochen-kopf">
-        <button id="woche-zurueck" type="button" class="rund" aria-label="Woche davor">‹</button>
-        <button id="woche-heute" type="button" class="tab">Diese Woche</button>
-        <button id="woche-vor" type="button" class="rund" aria-label="Nächste Woche">›</button>
+    <div id="v-kalender" class="versteckt">
+      <div id="kal-monat">
+        <div class="wochen-kopf">
+          <button id="kal-zurueck" type="button" class="rund" aria-label="Monat davor">‹</button>
+          <button id="kal-heute" type="button" class="tab">Dieser Monat</button>
+          <button id="kal-vor" type="button" class="rund" aria-label="Nächster Monat">›</button>
+        </div>
+        <div id="kalender" class="monat"></div>
+        <p id="kal-legende" class="leise klein legende-text">Kürzel: Ort · Person – Tag antippen für Details</p>
+        <div class="meta legende"><span class="pill p-gelb">eingeplant</span><span class="pill p-gruen">erledigt</span><span class="legende-frist"><span class="fristpunkt"></span> Frist</span></div>
+        <div id="nicht-eingeplant" class="karte blau ungeplant"></div>
+        <h3 id="agenda-titel">Im Monat</h3>
+        <div id="agenda" class="agenda stapel-eng"></div>
       </div>
-      <div id="woche" class="stapel-eng"></div>
+
     </div>
 
     <button id="plus" type="button" class="plus versteckt" aria-label="Neuer Auftrag">+</button>
@@ -162,6 +170,7 @@
   <!-- Ein Auftrag -->
   <section id="s-auftrag" class="seite versteckt">
     <div id="a-pillen" class="meta"></div>
+    <div id="a-details" class="stapel-eng"></div>
     <div id="a-beschreibung" class="beschreibung"></div>
     <div id="a-aktionen" class="stapel"></div>
     <div class="trenn">— Verlauf —</div>
@@ -180,6 +189,13 @@
     <p class="leise klein">Bitte keine Telefonnummern oder Kundendaten eintragen.</p>
     <div class="feld"><label for="f-frist">Frist (freiwillig)</label><input id="f-frist" type="date"></div>
     <button id="f-frist-weg" type="button" class="knopf leise klein-knopf">Frist leeren</button>
+    <div id="f-selbst-box" class="aufklapp">
+      <label class="schalter"><input id="f-selbst" type="checkbox"><span>Ich mache es selbst</span></label>
+      <div id="f-selbst-zeit" class="zeitraum versteckt">
+        <div class="feld"><label for="f-von">geplant von</label><input id="f-von" type="date"></div>
+        <div class="feld"><label for="f-bis">bis</label><input id="f-bis" type="date"></div>
+      </div>
+    </div>
     <p id="f-meldung" class="meldung versteckt" role="alert"></p>
     <button id="f-speichern" type="button" class="knopf">Auftrag anlegen</button>
   </section>
@@ -252,7 +268,30 @@
   </section>
 </main>
 
+<!-- Blatt von unten: Tag einplanen -->
+<div id="blatt-hg" class="blatt-hg versteckt"></div>
+<section id="blatt" class="blatt versteckt" role="dialog" aria-modal="true" aria-labelledby="blatt-titel">
+  <div class="blatt-kopf">
+    <b id="blatt-titel">Einplanen</b>
+    <button id="blatt-zu" type="button" class="rund" aria-label="Schließen">×</button>
+  </div>
+  <div id="blatt-tag" class="stapel-eng"></div>
+  <div id="blatt-frei" class="stapel-eng"></div>
+  <div id="blatt-zeit" class="stapel-eng"></div>
+  <div id="blatt-dabei" class="stapel-eng"></div>
+  <div id="blatt-vergangen" class="hinweis-box versteckt" role="alert">
+    <p>Der Tag liegt in der Vergangenheit – trotzdem eintragen?</p>
+    <div class="knopf-reihe">
+      <button id="blatt-vergangen-ja" type="button" class="knopf">Ja, trotzdem eintragen</button>
+      <button id="blatt-vergangen-nein" type="button" class="knopf leise">Anderen Tag wählen</button>
+    </div>
+  </div>
+  <p id="blatt-meldung" class="meldung versteckt" role="alert"></p>
+  <button id="blatt-einplanen" type="button" class="knopf">Einplanen</button>
+  <button id="blatt-neu" type="button" class="knopf leise">Neuen Auftrag anlegen</button>
+</section>
+
 <div id="toast" class="toast versteckt" role="status" aria-live="polite"></div>
-<script src="app.js?v=1"></script>
+<script src="app.js?v=8"></script>
 </body>
 </html>

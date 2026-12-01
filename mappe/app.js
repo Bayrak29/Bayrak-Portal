@@ -40,9 +40,13 @@
     heute: heuteLokal(),
     namen: {},              // konto_id -> Name
     darfAnlegen: false,
-    ansicht: lsLesen(K_ANSICHT) || "liste",
+    // Ansicht: liste | tafel | kalender (nur Monat + Agenda). Unbekanntes (auch alte "woche") -> kalender
+    ansicht: ["liste", "tafel", "kalender"].indexOf(lsLesen(K_ANSICHT)) >= 0 ? lsLesen(K_ANSICHT) : "kalender",
     reiter: lsLesen(K_REITER) || "alle",
-    woche: 0,
+    markiert: null,         // im Kalender angetippter Tag (Standard: heute)
+    monat: 0,               // Monatsversatz im Kalender
+    blatt: null,            // offenes Einplan-Blatt {tag, wahl}
+    formularTag: null,      // Tag aus dem Blatt für "Ich mache es selbst"
     seite: "laden",
     auftrag: null,          // offener Auftrag (Antwort "auftrag")
     formularId: null,       // null = neu, sonst id
@@ -78,6 +82,28 @@
     return tagText(iso) + " " + zwei(d.getHours()) + ":" + zwei(d.getMinutes());
   }
   function zeitpunktTag(ts) { var d = new Date(ts); return isNaN(d.getTime()) ? "" : d.getFullYear() + "-" + zwei(d.getMonth() + 1) + "-" + zwei(d.getDate()); }
+  // Kalendertag eines Zeitstempels in deutscher Zeit (für "erledigt am")
+  var BERLIN = null;
+  function berlinTag(ts) {
+    var d = new Date(ts);
+    if (isNaN(d.getTime())) return "";
+    try {
+      if (!BERLIN) BERLIN = new Intl.DateTimeFormat("de-DE", { timeZone: "Europe/Berlin", year: "numeric", month: "2-digit", day: "2-digit" });
+      var t = {};
+      BERLIN.formatToParts(d).forEach(function (p) { t[p.type] = p.value; });   // unabhängig vom Ausgabeformat
+      return t.year + "-" + t.month + "-" + t.day;
+    } catch (e) { return zeitpunktTag(ts); }
+  }
+  // Breite des Fensters in "em" der Grundschrift (große Schrift = weniger Platz)
+  function platzInEm() {
+    var px = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+    return window.innerWidth / px;
+  }
+  // gleiche Grenzen wie der Server: heute − 366 … heute + 731
+  function datumGrenzen(input) {
+    input.min = plusTage(z.heute, -366);
+    input.max = plusTage(z.heute, 731);
+  }
   function montag(iso) { var d = alsDatum(iso); var wt = (d.getUTCDay() + 6) % 7; d.setUTCDate(d.getUTCDate() - wt); return alsIso(d); }
   function kalenderwoche(iso) {
     var d = alsDatum(iso);
@@ -180,9 +206,11 @@
     zeige("mappe");
     mappeZeichnen();
   }
+  window.addEventListener("resize", function () { if (z.seite === "mappe" && z.ansicht === "kalender") chipsEinpassen(); });
   window.addEventListener("popstate", function (ev) {
     if (!z.sitzung || !z.ich) return;
     var st = ev.state || {};
+    if (blattOffen()) blattVerstecken();
     if (st.mappe === "auftrag" && st.id) auftragOeffnen(st.id, true);
     else if (st.mappe === "ich") ichZeigen(true);
     else if (st.mappe === "leute") leuteZeigen(true);
@@ -201,13 +229,12 @@
     if (z.ich) ich.textContent = kuerzel(z.ich.konto.name);
     var t = "Auftragsmappe", u = "";
     if (s === "mappe") {
-      if (z.ansicht === "woche") {
-        var mo = plusTage(montag(z.heute), z.woche * 7);
-        t = "Woche " + kalenderwoche(mo);
-        u = kurzText(mo) + " – " + kurzText(plusTage(mo, 6)) + " · wer macht wann was";
+      if (z.ansicht === "kalender") {
+        var erster = alsDatum(monatErster(z.monat));
+        t = (platzInEm() >= 22 ? MONATE[erster.getUTCMonth()] : MONATE[erster.getUTCMonth()].slice(0, 3)) + " " + erster.getUTCFullYear();
+        u = "Monat · Tag antippen für Details";
       } else {
         u = kopfZahlen();
-        if (z.ansicht === "tafel") u = "Tafel · " + u;
       }
     } else if (s === "auftrag" && z.auftrag) {
       t = z.auftrag.ort; u = z.auftrag.titel;
@@ -273,16 +300,24 @@
     var f = farbe(a);
     var k = el("button", "karte " + f);
     k.type = "button";
-    k.appendChild(el("span", "titel", a.ort + " · " + a.titel));
+    var tt = el("span", "titel", a.ort + " · " + a.titel);
+    if (hatNeues(a)) {
+      var pkt = el("span", "neu-punkt");
+      pkt.title = "Neuigkeiten seit dem letzten Ansehen";
+      pkt.setAttribute("aria-label", "Neuigkeiten");
+      tt.appendChild(pkt);
+    }
+    k.appendChild(tt);
     var m = el("div", "meta");
     if (a.status === "erledigt") {
       m.appendChild(el("span", "pill p-gruen", "erledigt " + kurzText(zeitpunktTag(a.erledigt_am))));
       if (a.erledigt_von) { m.appendChild(avatar(nameVon(a.erledigt_von))); m.appendChild(document.createTextNode(nameVon(a.erledigt_von))); }
     } else if (a.status === "dran") {
       if (f === "rot") m.appendChild(fristPille(a));
-      else m.appendChild(el("span", "pill p-gelb", "geplant " + zeitraumText(a.plan_von, a.plan_bis)));
+      else m.appendChild(el("span", "pill p-gelb", termineKurz(a)));
       m.appendChild(avatar(nameVon(a.dran_konto)));
-      m.appendChild(el("span", "umbruch", nameVon(a.dran_konto) + " ist dran" + (f === "rot" ? " · geplant " + zeitraumText(a.plan_von, a.plan_bis) : "")));
+      var dabeiN = (a.beteiligte || []).length;
+      m.appendChild(el("span", "umbruch", nameVon(a.dran_konto) + " ist dran" + (dabeiN ? " (+" + dabeiN + ")" : "") + (f === "rot" ? " · " + termineKurz(a) : "")));
     } else {
       if (f === "rot") { m.appendChild(fristPille(a)); m.appendChild(el("span", "pill p-blau", "frei")); }
       else m.appendChild(el("span", "pill p-blau", "frei"));
@@ -297,30 +332,16 @@
     return k;
   }
 
-  function miniKarte(a) {
-    var f = farbe(a);
-    var k = el("button", "mini " + f);
-    k.type = "button";
-    k.appendChild(document.createTextNode(a.ort + " · " + a.titel));
-    var zeile = "";
-    if (a.status === "frei") zeile = a.frist ? "Frist " + kurzText(a.frist) : "";
-    else if (a.status === "dran") zeile = nameVon(a.dran_konto) + " · " + WT[alsDatum(a.plan_von).getUTCDay()];
-    else zeile = nameVon(a.erledigt_von);
-    if (zeile) { k.appendChild(el("br")); k.appendChild(el("b", null, zeile)); }
-    k.addEventListener("click", function () { auftragOeffnen(a.id); });
-    return k;
-  }
-
   // ---------------- Mappe zeichnen ----------------
   function mappeZeichnen() {
     document.querySelectorAll(".um").forEach(function (b) { b.classList.toggle("an", b.dataset.ansicht === z.ansicht); });
     document.querySelectorAll(".tab[data-reiter]").forEach(function (b) { b.classList.toggle("an", b.dataset.reiter === z.reiter); });
     $("v-liste").classList.toggle("versteckt", z.ansicht !== "liste");
     $("v-tafel").classList.toggle("versteckt", z.ansicht !== "tafel");
-    $("v-woche").classList.toggle("versteckt", z.ansicht !== "woche");
+    $("v-kalender").classList.toggle("versteckt", z.ansicht !== "kalender");
     if (z.ansicht === "liste") listeZeichnen();
     else if (z.ansicht === "tafel") tafelZeichnen();
-    else wocheZeichnen();
+    else kalenderZeichnen();
     $("plus").classList.toggle("versteckt", !(z.seite === "mappe" && z.darfAnlegen));
     kopfSetzen();
   }
@@ -328,7 +349,7 @@
   function listeZeichnen() {
     var ich = meineId();
     var l = z.liste.filter(function (a) {
-      if (z.reiter === "meine") return a.status === "dran" && a.dran_konto === ich;
+      if (z.reiter === "meine") return a.status === "dran" && (a.dran_konto === ich || (a.beteiligte || []).indexOf(ich) >= 0);
       if (z.reiter === "frei") return a.status === "frei";
       if (z.reiter === "arbeit") return a.status === "dran";
       if (z.reiter === "erledigt") return a.status === "erledigt";
@@ -344,6 +365,151 @@
     l.forEach(function (a) { box.appendChild(karte(a)); });
   }
 
+  // ---------------- Kalender (Monat als Kacheln) ----------------
+  var MONATE = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
+  function monatErster(versatz) { // ISO-Datum des 1. im Monat (heute + versatz Monate)
+    var d = alsDatum(z.heute);
+    return alsIso(new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + versatz, 1, 12)));
+  }
+  function kurzOrt(ort) { // "Werk 2" -> "W2", "Gebäude 33" -> "G33", "Lager" -> "Lager"
+    var t = String(ort || "").trim();
+    var zahl = (t.match(/\d+/) || [""])[0];
+    if (zahl && t.split(/\s+/).length > 1) return t.charAt(0).toUpperCase() + zahl;
+    return t.length > 6 ? t.slice(0, 5) + "…" : t;
+  }
+  // eingeplant (gelb): im geplanten Zeitraum; erledigt (grün): NUR am Erledigt-Tag (deutsche Zeit)
+  function amTag(tag) {
+    return z.liste.filter(function (a) {
+      if (a.status === "erledigt") return berlinTag(a.erledigt_am) === tag;
+      if (a.status === "dran") return termineVon(a).some(function (t) { return t.von <= tag && t.bis >= tag; });   // nur an Termin-Tagen
+      return false;
+    }).sort(function (x, y) { return x.status === y.status ? x.id - y.id : (x.status === "dran" ? -1 : 1); });
+  }
+  function fristAm(tag) {
+    return z.liste.filter(function (a) { return a.status !== "erledigt" && a.frist === tag; });
+  }
+  function freieAuftraege() {
+    return z.liste.filter(function (a) { return a.status === "frei"; }).sort(vergleich);
+  }
+  function werMacht(a) { return nameVon(a.status === "erledigt" ? (a.erledigt_von || a.dran_konto) : a.dran_konto); }
+  // Monats-Chip: nur Ort-Kürzel + Personenkürzel ("W2·MK"); wird es zu eng, nur "MK". Voller Text als title/aria-label.
+  function chipKurz(a) {
+    var c = el("button", "chip chip-kal " + (a.status === "erledigt" ? "c-gruen" : "c-gelb"));
+    c.type = "button";
+    c.appendChild(el("span", "chip-ort", kurzOrt(a.ort) + "·"));
+    var dabei = (a.beteiligte || []).map(nameVon);
+    c.appendChild(el("span", "chip-wer", kuerzel(werMacht(a)) + (dabei.length ? "+" + dabei.length : "")));
+    var voll = a.ort + " · " + a.titel + " · " + werMacht(a) + (dabei.length ? " mit " + dabei.join(", ") : "") +
+      (a.status === "erledigt" ? " (erledigt)" : " (eingeplant)");
+    c.title = voll;
+    c.setAttribute("aria-label", voll);
+    c.addEventListener("click", function (e) { e.stopPropagation(); auftragOeffnen(a.id); });
+    return c;
+  }
+  function chipsEinpassen() {
+    document.querySelectorAll("#kalender .chip-kal").forEach(function (c) {
+      c.classList.remove("eng");
+      if (c.scrollWidth > c.clientWidth + 1) c.classList.add("eng");
+    });
+  }
+
+  function kalenderZeichnen() {
+    var erster = monatErster(z.monat);
+    var monat = erster.slice(0, 7);
+    var letzter = plusTage(monatErster(z.monat + 1), -1);
+    var ende = plusTage(montag(letzter), 6);
+    var box = $("kalender");
+    box.textContent = "";
+    box.appendChild(el("span", "kal-kopf kw-kopf", "KW"));
+    ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"].forEach(function (w) { box.appendChild(el("span", "kal-kopf", w)); });
+    for (var tag = montag(erster); tag <= ende; tag = plusTage(tag, 1)) {
+      var d = alsDatum(tag);
+      var wt = (d.getUTCDay() + 6) % 7;
+      if (wt === 0) box.appendChild(el("span", "kal-kw", kalenderwoche(tag)));
+      box.appendChild(kalenderTag(tag, d, wt, monat));
+    }
+    $("kal-heute").classList.toggle("an", z.monat === 0);
+    chipsEinpassen();
+
+    var frei = freieAuftraege();
+    var u = $("nicht-eingeplant");
+    u.textContent = "";
+    u.appendChild(el("span", "titel", "Noch nicht eingeplant: " + frei.length));
+    if (!frei.length) u.appendChild(el("span", "leise klein", "Alles ist eingeplant."));
+    frei.forEach(function (a) {
+      u.appendChild(eintrag(a, a.ort + " · " + a.titel + (a.frist ? " (Frist " + kurzText(a.frist) + ")" : ""), false));
+    });
+    agendaZeichnen(erster, letzter);
+  }
+
+  // Monats-Agenda in voller Schrift: je Tag mit Einträgen oder Frist ein Block
+  function agendaZeichnen(erster, letzter) {
+    var box = $("agenda");
+    box.textContent = "";
+    var markiert = z.markiert || z.heute;
+    var anzahl = 0;
+    for (var tag = erster; tag <= letzter; tag = plusTage(tag, 1)) {
+      var l = amTag(tag), fristen = fristAm(tag);
+      if (!l.length && !fristen.length) continue;
+      anzahl++;
+      var blk = el("div", "agenda-tag" + (tag === markiert ? " markiert" : "") + (tag === z.heute ? " heute" : ""));
+      blk.dataset.tag = tag;
+      var kopf = el("div", "agenda-kopf");
+      kopf.appendChild(el("b", null, tagText(tag)));
+      var plus = el("button", "agenda-plus", "+ einplanen");
+      plus.type = "button";
+      plus.setAttribute("aria-label", "Am " + tagText(tag) + " einplanen");
+      (function (t) { plus.addEventListener("click", function () { blattOeffnen(t); }); })(tag);
+      kopf.appendChild(plus);
+      blk.appendChild(kopf);
+      fristen.forEach(function (a) { blk.appendChild(agendaEintrag(a, "rot", "Frist · " + a.ort + " · " + a.titel, a.status === "dran" ? werMacht(a) + " ist dran" : "noch frei")); });
+      l.forEach(function (a) {
+        var mit = (a.beteiligte || []).map(nameVon);
+        var wer = werMacht(a) + (mit.length ? " + " + mit.join(", ") : "") + (a.weitere_personen ? " + " + a.weitere_personen : "");
+        var t = termineVon(a), hinweis = "";
+        if (a.status === "dran" && t.length > 1) {
+          for (var i = 0; i < t.length; i++) if (t[i].von <= tag && t[i].bis >= tag) { hinweis = "Termin " + (i + 1) + " von " + t.length; break; }
+        }
+        blk.appendChild(agendaEintrag(a, a.status === "erledigt" ? "gruen" : "gelb",
+          a.ort + " · " + a.titel + (a.status === "erledigt" ? " ✓" : ""), [wer, hinweis].filter(Boolean).join(" · ")));
+        var mk = mitmachenKnopf(a, true);
+        if (mk) blk.appendChild(mk);
+      });
+      box.appendChild(blk);
+    }
+    if (!anzahl) box.appendChild(el("p", "agenda-leer", "In diesem Monat ist noch nichts eingeplant. Tag oben antippen zum Einplanen."));
+  }
+  // "Ich bin auch dabei" / "Doch nicht dabei" – für Aufträge, die jemand anderes übernommen hat
+  function mitmachenKnopf(a, klein) {
+    var ich = meineId();
+    if (a.status !== "dran" || !ich || a.dran_konto === ich || a.archiviert_am) return null;
+    var dabei = (a.beteiligte || []).some(function (b) { return (b && b.id ? b.id : b) === ich; });
+    var b = el("button", klein ? "mitmachen-klein" : "knopf leise", dabei ? "Doch nicht dabei" : "Ich bin auch dabei");
+    b.type = "button";
+    b.addEventListener("click", function (e) {
+      e.stopPropagation();
+      b.disabled = true;
+      rufe("mitmachen", { id: a.id, dabei: !dabei }).then(function (r) {
+        toast(r.ok ? (dabei ? "Du bist nicht mehr dabei." : "Du bist dabei – " + nameVon(a.dran_konto) + " weiß Bescheid.") : (r.daten.fehler || "Hat nicht geklappt."));
+        return listeLaden(true);
+      }).then(function () {
+        if (blattOffen() && z.blatt) blattOeffnen(z.blatt.tag, true);
+        auftragNeuLaden();
+      }).catch(function (e2) { if (!e2.abgemeldet) toast(e2.message); }).then(function () { b.disabled = false; });
+    });
+    return b;
+  }
+
+  function agendaEintrag(a, farbeKlasse, text, unter) {
+    var b = el("button", "agenda-eintrag " + farbeKlasse);
+    b.type = "button";
+    b.appendChild(el("span", null, text));
+    if (unter) b.appendChild(el("span", "klein", unter));
+    b.addEventListener("click", function () { auftragOeffnen(a.id); });
+    return b;
+  }
+
+  // ---------------- Tafel: Frei / In Arbeit / Erledigt ----------------
   function tafelZeichnen() {
     var spalten = { frei: $("tafel-frei"), dran: $("tafel-dran"), fertig: $("tafel-fertig") };
     Object.keys(spalten).forEach(function (k) { spalten[k].textContent = ""; });
@@ -356,41 +522,408 @@
       if (!spalten[k].childNodes.length) spalten[k].appendChild(el("div", "leise klein", "–"));
     });
   }
-
-  function wocheZeichnen() {
-    var box = $("woche");
-    box.textContent = "";
-    var mo = plusTage(montag(z.heute), z.woche * 7);
-    for (var i = 0; i < 7; i++) {
-      var tag = plusTage(mo, i);
-      var zeile = el("div", "tag" + (tag === z.heute ? " heute" : ""));
-      zeile.appendChild(el("span", "tag-name", tagText(tag)));
-      var rechts = el("div", "tag-eintraege");
-      var hatFrist = false;
-      z.liste.forEach(function (a) {
-        if (a.status !== "erledigt" && a.frist === tag) {
-          hatFrist = true;
-          rechts.appendChild(eintrag(a, "Frist " + a.ort + " · " + a.titel, true));
-        }
-      });
-      z.liste.forEach(function (a) {
-        if (a.status !== "frei" && a.plan_von && a.plan_von <= tag && a.plan_bis >= tag) {
-          var wer = a.status === "erledigt" ? "✓ " + nameVon(a.erledigt_von || a.dran_konto) : nameVon(a.dran_konto);
-          rechts.appendChild(eintrag(a, a.ort + " · " + a.titel + " · " + wer, false));
-        }
-      });
-      if (!rechts.childNodes.length) rechts.appendChild(el("span", null, "–"));
-      if (hatFrist) zeile.classList.add("frist");
-      zeile.appendChild(rechts);
-      box.appendChild(zeile);
+  function miniKarte(a) {
+    var k = el("button", "mini " + farbe(a));
+    k.type = "button";
+    k.appendChild(document.createTextNode(a.ort + " · " + a.titel));
+    if (hatNeues(a)) {
+      var pkt = el("span", "neu-punkt");
+      pkt.setAttribute("aria-label", "Neuigkeiten");
+      k.appendChild(pkt);
     }
-    $("woche-heute").classList.toggle("an", z.woche === 0);
+    var zeile = "";
+    if (a.status === "frei") zeile = a.frist ? "Frist " + kurzText(a.frist) : "";
+    else if (a.status === "dran") {
+      var t = termineVon(a), n = (a.beteiligte || []).length;
+      zeile = kuerzel(nameVon(a.dran_konto)) + (n ? "+" + n : "") + " · " +
+        (t.length > 1 ? t.length + " Termine" : t.length ? WT[alsDatum(t[0].von).getUTCDay()] + " " + kurzText(t[0].von) : "");
+      k.title = nameVon(a.dran_konto) + (n ? " mit " + a.beteiligte.map(nameVon).join(", ") : "") +
+        (t.length ? " · " + t.map(function (x) { return zeitraumText(x.von, x.bis); }).join(", ") : "");
+    } else zeile = nameVon(a.erledigt_von) + " ✓";
+    if (zeile) { k.appendChild(el("br")); k.appendChild(el("b", null, zeile)); }
+    k.addEventListener("click", function () { auftragOeffnen(a.id); });
+    return k;
   }
+
+  function kalenderTag(tag, d, wt, monat) {
+    var aus = tag.slice(0, 7) !== monat;
+    var k = el("div", "kal-tag" + (aus ? " aus" : "") + (wt >= 5 ? " we" : "") + (tag === z.heute ? " heute" : "") +
+      (tag === (z.markiert || z.heute) ? " gewaehlt" : ""));
+    k.setAttribute("role", "button");
+    k.tabIndex = 0;
+    k.dataset.tag = tag;
+    var kopf = el("span", "kal-d", String(d.getUTCDate()));
+    var fristen = fristAm(tag);
+    if (fristen.length) {
+      var p = el("span", "fristpunkt");
+      p.title = "Frist: " + fristen.map(function (a) { return a.ort + " · " + a.titel; }).join(", ");
+      kopf.appendChild(p);
+    }
+    k.appendChild(kopf);
+    var l = amTag(tag);
+    l.slice(0, 2).forEach(function (a) { k.appendChild(chipKurz(a)); });
+    if (l.length > 2) k.appendChild(el("span", "chip-mehr", "+" + (l.length - 2)));
+    k.setAttribute("aria-label", tagText(tag) + (l.length ? ", " + l.length + " Einträge – zur Liste darunter" : ", nichts eingeplant – einplanen") + (fristen.length ? ", Frist" : ""));
+    var oeffnen = function () {
+      if (aus) z.monat += tag < monat ? -1 : 1;   // grauer Nachbartag: erst in den Monat wechseln
+      z.markiert = tag;
+      mappeZeichnen();
+      var zeile = document.querySelector('.agenda-tag[data-tag="' + tag + '"]');
+      if (zeile) zeile.scrollIntoView({ behavior: "smooth", block: "start" });   // Tag mit Einträgen: Agenda zeigen
+      else blattOeffnen(tag);                                                     // leerer Tag: gleich einplanen
+    };
+    k.addEventListener("click", oeffnen);
+    k.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); oeffnen(); } });
+    return k;
+  }
+
   function eintrag(a, text, istFrist) {
     var b = el("button", "eintrag" + (istFrist ? " frist" : ""), text);
     b.type = "button";
     b.addEventListener("click", function () { auftragOeffnen(a.id); });
     return b;
+  }
+
+  // ---------------- Bausteine: Termine und Beteiligte ----------------
+  // Termine-Liste: je Zeile Von/Bis/×, "+ weiteren Termin", "Wöchentlich wiederholen: N-mal".
+  // idVorsatz "blatt": erste Zeile bekommt die ids blatt-von/blatt-bis. beiAenderung(): z. B. Rückfrage zurücksetzen.
+  function terminEditor(box, start, idVorsatz, beiAenderung) {
+    box.textContent = "";
+    box.appendChild(el("b", "klein", "Termine"));
+    var liste = el("div", "stapel-eng");
+    var hinweis = el("p", "leise klein versteckt", "Mindestens ein Termin bleibt. Wer den Auftrag nicht mehr machen will: „Abgeben“.");
+    box.appendChild(liste);
+    box.appendChild(hinweis);
+    var zeilen = [];
+    function geaendert() { if (beiAenderung) beiAenderung(); }
+    function zeileNeu(t) {
+      var zeile = el("div", "termin-zeile");
+      var f1 = el("div", "feld"), f2 = el("div", "feld");
+      var l1 = el("label", null, "von"), l2 = el("label", null, "bis");
+      var v = el("input"), b = el("input");
+      v.type = "date"; b.type = "date";
+      datumGrenzen(v); datumGrenzen(b);
+      v.value = t.von || z.heute; b.value = t.bis || v.value;
+      v.addEventListener("change", function () { if (!b.value || b.value < v.value) b.value = v.value; geaendert(); });
+      b.addEventListener("change", geaendert);
+      f1.appendChild(l1); f1.appendChild(v); f2.appendChild(l2); f2.appendChild(b);
+      var weg = el("button", "termin-weg", "×");
+      weg.type = "button";
+      weg.setAttribute("aria-label", "Termin löschen");
+      weg.addEventListener("click", function () {
+        if (zeilen.length <= 1) { hinweis.classList.remove("versteckt"); return; }
+        zeilen.splice(zeilen.indexOf(eintragZ), 1);
+        liste.removeChild(zeile);
+        nummerieren(); geaendert();
+      });
+      zeile.appendChild(f1); zeile.appendChild(f2); zeile.appendChild(weg);
+      var eintragZ = { zeile: zeile, von: v, bis: b, l1: l1, l2: l2 };
+      zeilen.push(eintragZ);
+      liste.appendChild(zeile);
+      return eintragZ;
+    }
+    function nummerieren() {
+      zeilen.forEach(function (x, i) {
+        x.l1.textContent = (zeilen.length > 1 ? (i + 1) + ". " : "") + "von";
+        var idv = i === 0 && idVorsatz ? idVorsatz + "-von" : "";
+        var idb = i === 0 && idVorsatz ? idVorsatz + "-bis" : "";
+        x.von.id = idv; x.bis.id = idb;
+        if (idv) { x.l1.htmlFor = idv; x.l2.htmlFor = idb; }
+      });
+      hinweis.classList.add("versteckt");
+    }
+    (start && start.length ? start : [{ von: z.heute, bis: z.heute }]).forEach(zeileNeu);
+    nummerieren();
+
+    var werkzeug = el("div", "termin-werkzeug");
+    var plus = el("button", "knopf leise", "+ weiteren Termin");
+    plus.type = "button";
+    plus.addEventListener("click", function () {
+      if (zeilen.length >= 20) { toast("Höchstens 20 Termine."); return; }
+      var letzte = zeilen[zeilen.length - 1];
+      var von = letzte.von.value ? plusTage(letzte.von.value, 7) : z.heute;
+      var dauer = letzte.von.value && letzte.bis.value ? tageZwischen(letzte.von.value, letzte.bis.value) : 0;
+      zeileNeu({ von: von, bis: plusTage(von, dauer) });
+      nummerieren(); geaendert();
+    });
+    werkzeug.appendChild(plus);
+    box.appendChild(werkzeug);
+
+    var wdh = el("div", "termin-werkzeug");
+    var wl = el("label", "klein", "Wöchentlich wiederholen:");
+    var anzahl = el("input");
+    anzahl.type = "number"; anzahl.min = "2"; anzahl.max = "20"; anzahl.value = "3"; anzahl.inputMode = "numeric";
+    anzahl.id = (idVorsatz || "t" + Math.floor(Math.random() * 1e6)) + "-wdh";
+    wl.htmlFor = anzahl.id;
+    var mal = el("span", "klein", "-mal");
+    var los = el("button", "knopf leise", "Anwenden");
+    los.type = "button";
+    los.addEventListener("click", function () {
+      var n = parseInt(anzahl.value, 10);
+      if (!(n >= 2 && n <= 20)) { toast("Bitte 2 bis 20 eingeben."); return; }
+      var erste = zeilen[0];
+      if (!erste.von.value || !erste.bis.value || erste.bis.value < erste.von.value) { toast("Bitte zuerst den ersten Termin richtig ausfüllen."); return; }
+      var v0 = erste.von.value, dauer = tageZwischen(erste.von.value, erste.bis.value);
+      while (zeilen.length) { liste.removeChild(zeilen.pop().zeile); }
+      for (var i = 0; i < n; i++) zeileNeu({ von: plusTage(v0, 7 * i), bis: plusTage(v0, 7 * i + dauer) });
+      nummerieren(); geaendert();
+      toast(n + " Termine im Wochenabstand angelegt – einzeln änderbar.");
+    });
+    wdh.appendChild(wl); wdh.appendChild(anzahl); wdh.appendChild(mal); wdh.appendChild(los);
+    box.appendChild(wdh);
+
+    return {
+      // [{von,bis}] oder {fehler}
+      lesen: function () {
+        var l = [];
+        for (var i = 0; i < zeilen.length; i++) {
+          var v = zeilen[i].von.value, b = zeilen[i].bis.value;
+          if (!v || !b || b < v) return { fehler: "Termin " + (i + 1) + ": bitte einen gültigen Zeitraum wählen (Bis nicht vor Von)." };
+          if (b > plusTage(v, 60)) return { fehler: "Termin " + (i + 1) + ": höchstens 60 Tage lang." };
+          if (v < plusTage(z.heute, -366) || b > plusTage(z.heute, 731)) return { fehler: "Termin " + (i + 1) + ": Datum liegt zu weit weg." };
+          l.push({ von: v, bis: b });
+        }
+        l.sort(function (x, y) { return x.von < y.von ? -1 : x.von > y.von ? 1 : 0; });
+        for (var j = 1; j < l.length; j++) {
+          if (l[j].von === l[j - 1].von && l[j].bis === l[j - 1].bis) return { fehler: "Ein Termin ist doppelt eingetragen (" + zeitraumText(l[j].von, l[j].bis) + ")." };
+        }
+        if (l[l.length - 1].bis > plusTage(l[0].von, 400)) return { fehler: "Alle Termine zusammen dürfen höchstens 400 Tage umfassen." };
+        return { termine: l };
+      }
+    };
+  }
+  function tageZwischen(a, b) { return Math.round((alsDatum(b) - alsDatum(a)) / 86400000); }
+
+  // Beteiligte: Haken für aktive Mitglieder (ohne den Verantwortlichen) + freies Feld
+  function dabeiEditor(box, ausgewaehlt, weitere, ausserId) {
+    box.textContent = "";
+    box.appendChild(el("b", "klein", "Wer ist noch dabei?"));
+    var l = el("div", "dabei-liste");
+    var haken = [];
+    (z.konten || []).filter(function (k) { return k.aktiv !== false && k.id !== ausserId; }).forEach(function (k) {
+      var lab = el("label");
+      var c = el("input");
+      c.type = "checkbox";
+      c.value = k.id;
+      c.checked = (ausgewaehlt || []).indexOf(k.id) >= 0;
+      lab.appendChild(c);
+      lab.appendChild(el("span", null, k.name));
+      l.appendChild(lab);
+      haken.push(c);
+    });
+    if (!haken.length) l.appendChild(el("span", "leise klein", "Keine weiteren Mitglieder in der Mappe."));
+    box.appendChild(l);
+    var f = el("div", "feld");
+    var fl = el("label", null, "Weitere Personen (ohne App)");
+    var fi = el("input");
+    fi.type = "text"; fi.maxLength = 200; fi.placeholder = "Keine Namen nötig, z. B. ‚2 Leute von Mikdat‘"; fi.value = weitere || "";
+    fi.id = "dabei-" + Math.floor(Math.random() * 1e6);
+    fl.htmlFor = fi.id;
+    f.appendChild(fl); f.appendChild(fi);
+    f.appendChild(el("span", "leise klein", "Keine Namen nötig, z. B. ‚2 Leute von Mikdat‘."));
+    box.appendChild(f);
+    return {
+      lesen: function () {
+        return {
+          beteiligte: haken.filter(function (c) { return c.checked; }).map(function (c) { return c.value; }),
+          weitere: fi.value.trim()
+        };
+      }
+    };
+  }
+  function termineVon(a) {
+    if (a.termine && a.termine.length) return a.termine;
+    return a.plan_von ? [{ von: a.plan_von, bis: a.plan_bis || a.plan_von }] : [];
+  }
+  function termineKurz(a) {
+    var t = termineVon(a);
+    if (!t.length) return "";
+    return t.length === 1 ? "geplant " + zeitraumText(t[0].von, t[0].bis) : t.length + " Termine ab " + tagText(t[0].von);
+  }
+
+  // ---------------- Blatt: Tag einplanen (= Aktion "uebernehmen", jeder nur für sich) ----------------
+  function blattOffen() { return !$("blatt").classList.contains("versteckt"); }
+  function blattVerstecken() {
+    $("blatt").classList.add("versteckt");
+    $("blatt-hg").classList.add("versteckt");
+    z.blatt = null;
+  }
+  function blattZu() {
+    if (history.state && history.state.mappe === "blatt") history.back();
+    else blattVerstecken();
+  }
+
+  // behalten: {von, bis, wahl} nach einem Fehler – Eingaben bleiben, es wird nie automatisch etwas anderes gewählt
+  function blattOeffnen(tag, ohneVerlauf, behalten) {
+    z.blatt = { tag: tag, wahl: null, vergangenOk: false };
+    $("blatt-vergangen").classList.add("versteckt");
+    $("blatt-titel").textContent = "Einplanen ab " + tagText(tag);
+    meldung("blatt-meldung", "");
+
+    var oben = $("blatt-tag");
+    oben.textContent = "";
+    var schon = amTag(tag), fristen = fristAm(tag);
+    if (schon.length || fristen.length) {
+      oben.appendChild(el("b", "klein", "An diesem Tag:"));
+      fristen.forEach(function (a) { oben.appendChild(blattEintrag(a, "Frist · " + a.ort + " · " + a.titel, true)); });
+      schon.forEach(function (a) {
+        oben.appendChild(blattEintrag(a, a.ort + " · " + a.titel + " · " + werMacht(a) + (a.status === "erledigt" ? " ✓" : ""), false));
+        var mk = mitmachenKnopf(a, true);
+        if (mk) oben.appendChild(mk);
+      });
+    }
+
+    var liste = $("blatt-frei");
+    liste.textContent = "";
+    var frei = freieAuftraege();
+    if (frei.length) {
+      liste.appendChild(el("b", "klein", "Welcher Auftrag? (du planst ihn für dich ein)"));
+      frei.forEach(function (a) {
+        var w = el("button", "wahl");
+        w.type = "button";
+        w.dataset.id = String(a.id);
+        w.setAttribute("aria-pressed", "false");
+        w.appendChild(el("span", "punkt"));
+        w.appendChild(el("span", "wahl-text", a.ort + " · " + a.titel));
+        if (a.frist) w.appendChild(el("span", "pill " + (farbe(a) === "rot" ? "p-rot" : "p-grau"), "Frist " + kurzText(a.frist)));
+        w.addEventListener("click", function () {
+          z.blatt.wahl = a.id;
+          liste.querySelectorAll(".wahl").forEach(function (x) {
+            var an = x.dataset.id === String(a.id);
+            x.classList.toggle("an", an);
+            x.setAttribute("aria-pressed", an ? "true" : "false");
+          });
+        });
+        liste.appendChild(w);
+      });
+      if (behalten && behalten.wahl) {
+        var alt = liste.querySelector('.wahl[data-id="' + String(behalten.wahl) + '"]');
+        if (alt) alt.click();
+      } else if (!behalten && frei.length === 1) liste.querySelector(".wahl").click();
+    } else {
+      liste.appendChild(el("p", "hinweis-box", z.darfAnlegen ? "Gerade gibt es keine freien Aufträge. Du kannst einen neuen anlegen."
+        : "Gerade gibt es keine freien Aufträge."));
+    }
+    z.blatt.termine = terminEditor($("blatt-zeit"), behalten ? behalten.termine : [{ von: tag, bis: tag }], "blatt", function () {
+      if (z.blatt) z.blatt.vergangenOk = false;
+      $("blatt-vergangen").classList.add("versteckt");
+    });
+    z.blatt.dabei = dabeiEditor($("blatt-dabei"), behalten ? behalten.beteiligte : [], behalten ? behalten.weitere : "", meineId());
+    $("blatt-zeit").classList.toggle("versteckt", !frei.length);
+    $("blatt-dabei").classList.toggle("versteckt", !frei.length);
+    $("blatt-einplanen").classList.toggle("versteckt", !frei.length);
+    $("blatt-neu").classList.toggle("versteckt", !z.darfAnlegen);
+    $("blatt-neu").classList.toggle("leise", !!frei.length);
+
+    var warOffen = blattOffen();
+    $("blatt").classList.remove("versteckt");
+    $("blatt-hg").classList.remove("versteckt");
+    if (!warOffen && !ohneVerlauf) {
+      try { history.pushState({ mappe: "blatt" }, ""); } catch (e) { /* egal */ }
+    }
+  }
+  function blattEintrag(a, text, istFrist) {
+    var b = el("button", "tag-eintrag" + (istFrist ? " frist" : ""));
+    b.type = "button";
+    b.appendChild(el("span", "tag-eintrag-text", text));
+    b.appendChild(el("span", "tag-eintrag-pfeil", "›"));
+    b.addEventListener("click", function () {
+      // Verlauf ("blatt" -> "auftrag") erst setzen, wenn der Auftrag wirklich geladen ist
+      auftragOeffnen(a.id, true, function () {
+        blattVerstecken();
+        try { history.replaceState({ mappe: "auftrag", id: a.id }, ""); } catch (e) { /* egal */ }
+      });
+    });
+    return b;
+  }
+
+  function blattEinplanen() {
+    if (!z.blatt || z.beschaeftigt) return;
+    if (!z.blatt.wahl) { meldung("blatt-meldung", "Bitte zuerst einen Auftrag antippen."); return; }
+    var gel = z.blatt.termine.lesen();
+    if (gel.fehler) { meldung("blatt-meldung", gel.fehler); return; }
+    var dabei = z.blatt.dabei.lesen();
+    if (gel.termine[0].von < z.heute && !z.blatt.vergangenOk) {
+      meldung("blatt-meldung", "");
+      $("blatt-vergangen").classList.remove("versteckt");   // Bestätigung im Blatt selbst
+      return;
+    }
+    $("blatt-vergangen").classList.add("versteckt");
+    z.beschaeftigt = true;
+    $("blatt-einplanen").disabled = true;
+    rufe("uebernehmen", { id: z.blatt.wahl, termine: gel.termine, beteiligte: dabei.beteiligte, weitere: dabei.weitere }).then(function (a) {
+      if (a.ok) {
+        var eigeneId = z.blatt.wahl;
+        blattZu();
+        toast("Eingeplant – alle wissen jetzt Bescheid.");
+        return listeLaden(true).then(function () {
+          var x = z.liste.filter(function (y) { return y.id === eigeneId; })[0];
+          if (x) { alsGesehen(x.id, signatur(x)); if (z.seite === "mappe") mappeZeichnen(); }
+        });
+      }
+      var text = a.daten.fehler || ("Hat nicht geklappt (Fehler " + a.status + ").");
+      var behalten = { termine: gel.termine, beteiligte: dabei.beteiligte, weitere: dabei.weitere, wahl: z.blatt.wahl };
+      var tag = z.blatt.tag;
+      meldung("blatt-meldung", text);
+      return listeLaden(true).then(function () {
+        if (blattOffen()) { blattOeffnen(tag, true, behalten); meldung("blatt-meldung", text); }
+      });
+    }).catch(function (e) {
+      if (!e.abgemeldet) meldung("blatt-meldung", e.message);
+    }).then(function () {
+      z.beschaeftigt = false;
+      $("blatt-einplanen").disabled = false;
+    });
+  }
+
+  function blattNeuerAuftrag() {
+    var tag = z.blatt ? z.blatt.tag : z.heute;
+    blattVerstecken();
+    try { history.replaceState({ mappe: "formular" }, ""); } catch (e) { /* egal */ }
+    formularZeigen(null, tag, true);
+  }
+
+  // ---------------- Zahl am App-Symbol: beim Öffnen/Sichtbarwerden auf 0 ----------------
+  // Zähler liegt in IndexedDB "mappe_badge" (schreibt der Service Worker bei jeder Mitteilung hoch).
+  function badgeLoeschen() {
+    if (MOCK && window.MappeMock && window.MappeMock.badge) { window.MappeMock.badge(0); return; }
+    try {
+      if (window.indexedDB) {
+        var r = indexedDB.open("mappe_badge", 1);
+        r.onupgradeneeded = function () { r.result.createObjectStore("zaehler"); };
+        r.onsuccess = function () {
+          try {
+            var db = r.result;
+            var tx = db.transaction("zaehler", "readwrite");
+            tx.objectStore("zaehler").put(0, "ungelesen");
+            tx.oncomplete = function () { db.close(); };
+          } catch (e) { /* egal */ }
+        };
+      }
+      if (navigator.clearAppBadge) navigator.clearAppBadge().catch(function () {});
+    } catch (e) { /* Gerät kann das nicht */ }
+  }
+
+  // ---------------- Neuigkeiten-Punkt in der Liste (nur lokal, je Person) ----------------
+  // Merkt je Auftrag "version|Anzahl Kommentare" vom letzten Ansehen; weicht die Liste ab -> Punkt.
+  function gesehenSchluessel() { return "mappe_gesehen_" + (meineId() || ""); }
+  function gesehenLesen() { try { return JSON.parse(lsLesen(gesehenSchluessel()) || "null"); } catch (e) { return null; } }
+  function gesehenSchreiben(m) { lsSetzen(gesehenSchluessel(), JSON.stringify(m)); }
+  function signatur(a) { return (a.version || 0) + "|" + (a.kommentare || 0); }
+  function gesehenAbgleichen() {   // erster Start: alles gilt als gesehen; Einträge gelöschter Aufträge weg
+    var m = gesehenLesen();
+    var neu = {};
+    z.liste.forEach(function (a) { neu[a.id] = m ? m[a.id] : signatur(a); });
+    gesehenSchreiben(neu);
+  }
+  function hatNeues(a) {
+    var m = gesehenLesen();
+    return !!m && m[a.id] !== signatur(a);
+  }
+  function alsGesehen(id, sig) {
+    var m = gesehenLesen() || {};
+    m[id] = sig;
+    gesehenSchreiben(m);
   }
 
   // ---------------- Laden ----------------
@@ -400,9 +933,11 @@
       z.liste = a.daten.auftraege || [];
       z.heute = a.daten.heute || heuteLokal();
       z.namen = {};
+      z.konten = a.daten.konten || [];
       (a.daten.konten || []).forEach(function (k) { z.namen[k.id] = k.name; });
       z.darfAnlegen = !!a.daten.darf_anlegen;
       z.zuletztGeladen = Date.now();
+      gesehenAbgleichen();
       if (z.seite === "mappe") mappeZeichnen();
       return true;
     }).catch(function (e) {
@@ -423,6 +958,7 @@
       return listeLaden();
     }).then(function () {
       zeigeMappe();
+      badgeLoeschen();
       pushPruefen(true);
       if (z.oeffneId) { var id = z.oeffneId; z.oeffneId = null; auftragOeffnen(id); }
       return true;
@@ -844,12 +1380,14 @@
   }
 
   // ---------------- Auftrag ----------------
-  function auftragOeffnen(id, ohneVerlauf) {
+  function auftragOeffnen(id, ohneVerlauf, nachErfolg) {
     return rufe("auftrag", { id: id }).then(function (a) {
       if (!a.ok) { toast(a.daten.fehler || "Auftrag nicht gefunden."); listeLaden(true); return; }
+      if (nachErfolg) nachErfolg();
       var gleicher = z.seite === "auftrag" && z.auftrag && z.auftrag.id === id;
       z.auftrag = a.daten.auftrag;
       if (a.daten.heute) z.heute = a.daten.heute;
+      alsGesehen(z.auftrag.id, (z.auftrag.version || 0) + "|" + (a.daten.verlauf || []).filter(function (v) { return v.art === "kommentar"; }).length);
       auftragZeichnen(a.daten.verlauf || []);
       if (!gleicher) zeige("auftrag", ohneVerlauf ? null : { id: id });
       else kopfSetzen();
@@ -866,6 +1404,7 @@
     var l = el("label", null, beschriftung);
     var i = el("input");
     i.type = "date";
+    datumGrenzen(i);
     i.value = wert || "";
     f.appendChild(l);
     f.appendChild(i);
@@ -879,7 +1418,7 @@
   }
 
   // Aktion ausführen, Ergebnis melden, Auftrag + Liste neu laden
-  function aktion(name, daten, erfolg, danach) {
+  function aktion(name, daten, erfolg, danach, ohneLaden) {
     if (z.beschaeftigt) return Promise.resolve(null);
     z.beschaeftigt = true;
     document.querySelectorAll("#s-auftrag button, #s-formular button").forEach(function (b) { b.disabled = true; });
@@ -894,7 +1433,7 @@
       z.beschaeftigt = false;
       document.querySelectorAll("#s-auftrag button, #s-formular button").forEach(function (b) { b.disabled = false; });
       if (z.sitzung) {
-        listeLaden(true);
+        if (!ohneLaden || !erg) listeLaden(true);
         if (danach) danach(erg); else auftragNeuLaden();
       }
       return erg;
@@ -913,12 +1452,32 @@
     if (a.status === "frei") p.appendChild(el("span", "pill p-blau", "noch frei"));
     if (a.status === "dran") {
       p.appendChild(el("span", "pill p-gelb", a.dran_konto === ich ? "Du bist dran" : a.dran_name + " ist dran"));
-      p.appendChild(el("span", "pill p-grau", "geplant " + zeitraumText(a.plan_von, a.plan_bis)));
+      p.appendChild(el("span", "pill p-grau", termineKurz(a)));
     }
     if (a.status === "erledigt") p.appendChild(el("span", "pill p-gruen", "erledigt " + kurzText(zeitpunktTag(a.erledigt_am)) + (a.erledigt_name ? " · " + a.erledigt_name : "")));
     var fp = fristPille(a, true);
     if (fp) p.appendChild(fp);
     if (!a.frist && a.status !== "erledigt") p.appendChild(el("span", "pill p-grau", "ohne Frist"));
+
+    // Termine und Beteiligte ausgeschrieben
+    var det = $("a-details");
+    det.textContent = "";
+    var tl = termineVon(a);
+    var namen = (a.beteiligte || []).map(function (b) { return b.name; });
+    if (a.status !== "frei" && (tl.length > 1 || namen.length || a.weitere_personen)) {
+      var tu = el("div", "termin-uebersicht");
+      if (tl.length) {
+        tu.appendChild(el("b", "klein", tl.length === 1 ? "Termin" : tl.length + " Termine"));
+        var ul = el("ul");
+        tl.forEach(function (t) { ul.appendChild(el("li", null, zeitraumText(t.von, t.bis))); });
+        tu.appendChild(ul);
+      }
+      var wer = [a.dran_name ? a.dran_name + " (verantwortlich)" : ""].concat(namen).filter(Boolean);
+      if (namen.length || a.weitere_personen) {
+        tu.appendChild(el("div", "klein", "Dabei: " + wer.join(", ") + (a.weitere_personen ? " · weitere: " + a.weitere_personen : "")));
+      }
+      det.appendChild(tu);
+    }
 
     $("a-beschreibung").textContent = a.beschreibung || "";
     $("a-beschreibung").classList.toggle("versteckt", !a.beschreibung);
@@ -932,21 +1491,24 @@
     if (aktiv && a.status === "frei") {
       var auf = el("div", "aufklapp");
       auf.appendChild(el("b", null, "Wann machst du es?"));
-      var zr = el("div", "zeitraum");
-      var von = datumFeld(z.heute, "geplant von");
-      var bis = datumFeld(z.heute, "bis");
-      von.input.addEventListener("change", function () { if (!bis.input.value || bis.input.value < von.input.value) bis.input.value = von.input.value; });
-      zr.appendChild(von.feld); zr.appendChild(bis.feld);
-      auf.appendChild(zr);
+      var tbox = el("div", "stapel-eng"), dbox = el("div", "stapel-eng");
+      auf.appendChild(tbox); auf.appendChild(dbox);
+      var te = terminEditor(tbox, [{ von: z.heute, bis: z.heute }], null, null);
+      var de = dabeiEditor(dbox, [], "", ich);
       auf.appendChild(knopf("Ich übernehme das", "", function () {
-        if (!von.input.value || !bis.input.value || bis.input.value < von.input.value) { toast("Bitte einen gültigen Zeitraum wählen."); return; }
-        aktion("uebernehmen", { id: a.id, von: von.input.value, bis: bis.input.value }, "Übernommen – alle wissen jetzt Bescheid.");
+        var g = te.lesen();
+        if (g.fehler) { toast(g.fehler); return; }
+        var dd = de.lesen();
+        aktion("uebernehmen", { id: a.id, termine: g.termine, beteiligte: dd.beteiligte, weitere: dd.weitere }, "Übernommen – alle wissen jetzt Bescheid.");
       }));
       box.appendChild(auf);
       box.appendChild(knopf("Ist schon erledigt", "leise", function () {
         if (confirm("Diesen Auftrag als erledigt melden? Er wird dir zugeordnet.")) aktion("erledigt", { id: a.id }, "Als erledigt gemeldet.");
       }));
     }
+
+    var mkA = aktiv ? mitmachenKnopf(a, false) : null;
+    if (mkA) box.appendChild(mkA);
 
     if (aktiv && a.status === "dran" && (meins || chef)) {
       var reihe = el("div", "knopf-reihe");
@@ -959,14 +1521,23 @@
         aktion("erledigt", { id: a.id }, "Erledigt – danke!");
       }));
       box.appendChild(reihe);
-      box.appendChild(aufklappKnopf("Planung ändern", function (inhalt) {
-        var zr2 = el("div", "zeitraum");
-        var v2 = datumFeld(a.plan_von, "geplant von"), b2 = datumFeld(a.plan_bis, "bis");
-        zr2.appendChild(v2.feld); zr2.appendChild(b2.feld);
-        inhalt.appendChild(zr2);
-        inhalt.appendChild(knopf("Planung speichern", "", function () {
-          if (!v2.input.value || !b2.input.value || b2.input.value < v2.input.value) { toast("Bitte einen gültigen Zeitraum wählen."); return; }
-          aktion("plan", { id: a.id, von: v2.input.value, bis: b2.input.value }, "Planung gespeichert.");
+      box.appendChild(aufklappKnopf("Termine ändern", function (inhalt) {
+        var tb = el("div", "stapel-eng");
+        inhalt.appendChild(tb);
+        var te2 = terminEditor(tb, termineVon(a), null, null);
+        inhalt.appendChild(knopf("Termine speichern", "", function () {
+          var g = te2.lesen();
+          if (g.fehler) { toast(g.fehler); return; }
+          aktion("plan", { id: a.id, termine: g.termine }, "Termine gespeichert.");
+        }));
+      }));
+      box.appendChild(aufklappKnopf("Wer ist dabei? ändern", function (inhalt) {
+        var db = el("div", "stapel-eng");
+        inhalt.appendChild(db);
+        var de2 = dabeiEditor(db, (a.beteiligte || []).map(function (b) { return b.id; }), a.weitere_personen || "", a.dran_konto);
+        inhalt.appendChild(knopf("Speichern", "", function () {
+          var dd = de2.lesen();
+          aktion("beteiligte", { id: a.id, beteiligte: dd.beteiligte, weitere: dd.weitere }, "Gespeichert.");
         }));
       }));
     }
@@ -1027,12 +1598,12 @@
     switch (v.art) {
       case "angelegt": return wer + " hat den Auftrag angelegt" + t;
       case "bearbeitet": return wer + " hat den Auftrag bearbeitet";
-      case "uebernommen": return wer + " hat übernommen" + (v.text ? " (geplant " + v.text + ")" : "");
+      case "uebernommen": return wer + " hat übernommen" + (v.text ? " – " + v.text : "");
       case "abgegeben": return wer + " hat abgegeben" + t;
       case "erledigt": return wer + " hat erledigt ✓" + t;
       case "wieder_offen": return wer + " hat wieder geöffnet";
       case "frist": return wer + ": " + (v.text || "Frist geändert");
-      case "plan": return wer + " hat neu geplant" + t;
+      case "plan": return /^ist (nicht mehr )?dabei$/.test(v.text || "") ? wer + " " + v.text : wer + ": " + (v.text || "Termine geändert");
       case "archiviert": return wer + " hat archiviert";
       case "zurueckgeholt": return wer + " hat aus dem Archiv zurückgeholt";
       case "erinnerung": return v.text || "Erinnerung verschickt";
@@ -1063,8 +1634,15 @@
   }
 
   // ---------------- Formular ----------------
-  function formularZeigen(a) {
+  function formularZeigen(a, tag, ohneVerlauf) {
     z.formularId = a ? a.id : null;
+    // "Ich mache es selbst" nur beim Anlegen; aus dem Blatt mit dem Tag vorbelegt
+    $("f-selbst-box").classList.toggle("versteckt", !!a);
+    $("f-selbst").checked = !a && !!tag;
+    ["f-von", "f-bis", "f-frist"].forEach(function (id) { datumGrenzen($(id)); });
+    $("f-von").value = tag || z.heute;
+    $("f-bis").value = tag || z.heute;
+    $("f-selbst-zeit").classList.toggle("versteckt", !$("f-selbst").checked);
     z.formularVersion = a ? a.version : null;
     $("f-ort").value = a ? a.ort : "";
     $("f-titel").value = a ? a.titel : "";
@@ -1072,7 +1650,7 @@
     $("f-frist").value = a && a.frist ? a.frist : "";
     $("f-speichern").textContent = a ? "Speichern" : "Auftrag anlegen";
     meldung("f-meldung", "");
-    zeige("formular", {});
+    zeige("formular", ohneVerlauf ? null : {});
     if (!a) $("f-ort").focus();
   }
 
@@ -1085,16 +1663,31 @@
     };
     if (!daten.ort) { meldung("f-meldung", "Bitte einen Ort angeben."); return; }
     if (!daten.titel) { meldung("f-meldung", "Bitte angeben, was zu tun ist."); return; }
-    meldung("f-meldung", "");
     var neu = !z.formularId;
+    var selbst = neu && $("f-selbst").checked;
+    var von = $("f-von").value, bis = $("f-bis").value;
+    if (selbst) {
+      if (!von || !bis || bis < von) { meldung("f-meldung", "„Ich mache es selbst“: bitte einen gültigen Zeitraum wählen (Bis nicht vor Von)."); return; }
+      if (bis > plusTage(von, 60)) { meldung("f-meldung", "Der Zeitraum darf höchstens 60 Tage lang sein."); return; }
+    }
+    meldung("f-meldung", "");
     if (!neu) { daten.id = z.formularId; daten.version = z.formularVersion; }
-    aktion(neu ? "anlegen" : "aendern", daten, neu ? "Auftrag angelegt." : "Gespeichert.", function (erg) {
+    aktion(neu ? "anlegen" : "aendern", daten, neu ? (selbst ? null : "Auftrag angelegt.") : "Gespeichert.", function (erg) {
       if (!erg) return;
+      if (selbst && erg.daten && erg.daten.id) {
+        // gleich für mich einplanen; scheitert das, bleibt der Auftrag frei
+        rufe("uebernehmen", { id: erg.daten.id, termine: [{ von: von, bis: bis }] }).then(function (u) {
+          if (u.ok) toast("Auftrag angelegt und für dich eingeplant.");
+          else toast("Auftrag angelegt, aber das Einplanen hat nicht geklappt (" + (u.daten.fehler || u.status) + "). Er ist noch frei.");
+        }, function (e) {
+          toast("Auftrag angelegt, aber das Einplanen hat nicht geklappt (" + e.message + "). Er ist noch frei.");
+        }).then(function () { listeLaden(true); });   // erst nach anlegen + uebernehmen einmal neu laden
+      }
       // zurück dorthin, woher das Formular kam (neu: Mappe, bearbeiten: Auftrag – wird dabei frisch geladen)
       if (history.state && history.state.mappe === "formular") history.back();
       else if (neu) zeigeMappe();
       else auftragOeffnen(z.formularId, true);
-    });
+    }, selbst);
   }
 
   // ---------------- Mein Bereich ----------------
@@ -1371,7 +1964,7 @@
     navigator.serviceWorker.register("sw.js?v=1").catch(function () { /* ohne SW geht es auch */ });
     navigator.serviceWorker.addEventListener("message", function (ev) {
       var d = ev.data || {};
-      if (d.oeffne && z.sitzung) auftragOeffnen(d.oeffne);
+      if (d.oeffne && z.sitzung) { badgeLoeschen(); auftragOeffnen(d.oeffne); }
       if (d.neu && z.sitzung) { listeLaden(true); auftragNeuLaden(); }
     });
   }
@@ -1406,10 +1999,21 @@
       b.addEventListener("click", function () { z.reiter = b.dataset.reiter; lsSetzen(K_REITER, z.reiter); mappeZeichnen(); });
     });
     $("neu-laden").addEventListener("click", function () { listeLaden().then(function (ok) { if (ok) toast("Neu geladen."); }); });
-    $("woche-zurueck").addEventListener("click", function () { z.woche--; mappeZeichnen(); });
-    $("woche-vor").addEventListener("click", function () { z.woche++; mappeZeichnen(); });
-    $("woche-heute").addEventListener("click", function () { z.woche = 0; mappeZeichnen(); });
-    $("plus").addEventListener("click", function () { formularZeigen(null); });
+    $("kal-zurueck").addEventListener("click", function () { z.monat--; mappeZeichnen(); });
+    $("kal-vor").addEventListener("click", function () { z.monat++; mappeZeichnen(); });
+    $("kal-heute").addEventListener("click", function () { z.monat = 0; z.markiert = null; mappeZeichnen(); });
+    $("blatt-zu").addEventListener("click", blattZu);
+    $("blatt-hg").addEventListener("click", blattZu);
+    $("blatt-einplanen").addEventListener("click", blattEinplanen);
+    $("blatt-vergangen-ja").addEventListener("click", function () { if (z.blatt) { z.blatt.vergangenOk = true; blattEinplanen(); } });
+    $("blatt-vergangen-nein").addEventListener("click", function () {
+      $("blatt-vergangen").classList.add("versteckt");
+      if ($("blatt-von")) $("blatt-von").focus();
+    });
+    $("blatt-neu").addEventListener("click", blattNeuerAuftrag);
+    $("f-selbst").addEventListener("change", function () { $("f-selbst-zeit").classList.toggle("versteckt", !$("f-selbst").checked); });
+    $("f-von").addEventListener("change", function () { if (!$("f-bis").value || $("f-bis").value < $("f-von").value) $("f-bis").value = $("f-von").value; });
+    $("plus").addEventListener("click", function () { formularZeigen(null, null); });
 
     $("a-senden").addEventListener("click", kommentarSenden);
     $("f-speichern").addEventListener("click", formularSpeichern);
@@ -1442,6 +2046,7 @@
     // Aktualisieren beim Zurückkommen in die App
     document.addEventListener("visibilitychange", function () {
       if (document.visibilityState !== "visible" || !z.sitzung || !z.ich) return;
+      badgeLoeschen();
       if (Date.now() - z.zuletztGeladen < 5000) return;
       listeLaden(true);
       auftragNeuLaden();

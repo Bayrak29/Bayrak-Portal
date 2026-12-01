@@ -3,8 +3,10 @@
 // - Hält nur die eigenen Dateien vor (Netz zuerst, Speicher nur ohne Verbindung).
 // - Anfragen an Supabase (andere Herkunft) und alles außer GET werden NIE angefasst.
 // - Zeigt Push-Mitteilungen an und öffnet beim Antippen den Auftrag.
-var CACHE = "mappe-v2";
-var SHELL = ["./", "index.html", "app.js?v=1", "style.css?v=1", "manifest.webmanifest?v=1", "icon-192.png?v=1"];
+// - Zahl am App-Symbol (Badging API): je Mitteilung +1 (Zähler in IndexedDB), beim Öffnen/Antippen 0.
+//   Geräte ohne diese Funktion: still nichts (try/catch).
+var CACHE = "mappe-v9";
+var SHELL = ["./", "index.html", "app.js?v=8", "style.css?v=8", "manifest.webmanifest?v=1", "icon-192.png?v=1"];
 
 self.addEventListener("install", function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(SHELL); }).catch(function () {}).then(function () { return self.skipWaiting(); }));
@@ -39,6 +41,43 @@ self.addEventListener("fetch", function (e) {
   );
 });
 
+// ---------------- Zahl am App-Symbol ----------------
+function badgeDb() {
+  return new Promise(function (ok, nein) {
+    var r = indexedDB.open("mappe_badge", 1);
+    r.onupgradeneeded = function () { r.result.createObjectStore("zaehler"); };
+    r.onsuccess = function () { ok(r.result); };
+    r.onerror = function () { nein(r.error); };
+  });
+}
+function zaehlerAendern(neu) {   // neu(altZahl) -> neue Zahl
+  return badgeDb().then(function (db) {
+    return new Promise(function (ok, nein) {
+      var tx = db.transaction("zaehler", "readwrite");
+      var st = tx.objectStore("zaehler");
+      var n = 0;
+      var g = st.get("ungelesen");
+      g.onsuccess = function () { n = neu(Number(g.result) || 0); st.put(n, "ungelesen"); };
+      tx.oncomplete = function () { db.close(); ok(n); };
+      tx.onerror = function () { db.close(); nein(tx.error); };
+    });
+  });
+}
+function badgeSetzen(n) {
+  try {
+    var nav = self.navigator;
+    if (n > 0 && nav && nav.setAppBadge) return nav.setAppBadge(n).catch(function () {});
+    if (n === 0 && nav && nav.clearAppBadge) return nav.clearAppBadge().catch(function () {});
+  } catch (x) { /* Gerät kann das nicht */ }
+  return Promise.resolve();
+}
+function badgePlusEins() {
+  try { return zaehlerAendern(function (n) { return n + 1; }).then(badgeSetzen).catch(function () {}); } catch (x) { return Promise.resolve(); }
+}
+function badgeNull() {
+  try { return zaehlerAendern(function () { return 0; }).then(badgeSetzen).catch(function () {}); } catch (x) { return Promise.resolve(); }
+}
+
 // ---------------- Push ----------------
 self.addEventListener("push", function (e) {
   var d = {};
@@ -53,7 +92,7 @@ self.addEventListener("push", function (e) {
     data: { url: typeof d.url === "string" ? d.url : "./" }
   };
   e.waitUntil(
-    self.registration.showNotification(titel, opts).then(function () {
+    Promise.all([self.registration.showNotification(titel, opts), badgePlusEins()]).then(function () {
       // offene App neu laden lassen
       return self.clients.matchAll({ type: "window", includeUncontrolled: true });
     }).then(function (fenster) {
@@ -69,7 +108,8 @@ self.addEventListener("notificationclick", function (e) {
   if (ziel.origin !== self.location.origin) ziel = new URL("./", self.registration.scope);
   var m = /^#a=(\d+)$/.exec(ziel.hash);
   e.waitUntil(
-    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(function (fenster) {
+    Promise.all([badgeNull(), self.clients.matchAll({ type: "window", includeUncontrolled: true })]).then(function (erg) {
+      var fenster = erg[1];
       for (var i = 0; i < fenster.length; i++) {
         var f = fenster[i];
         if (f.url.indexOf(self.registration.scope) === 0 && "focus" in f) {
