@@ -5,8 +5,8 @@
 // - Zeigt Push-Mitteilungen an und öffnet beim Antippen den Auftrag.
 // - Zahl am App-Symbol (Badging API): je Mitteilung +1 (Zähler in IndexedDB), beim Öffnen/Antippen 0.
 //   Geräte ohne diese Funktion: still nichts (try/catch).
-var CACHE = "mappe-v10";
-var SHELL = ["./", "index.html", "app.js?v=9", "style.css?v=8", "manifest.webmanifest?v=1", "icon-192.png?v=1"];
+var CACHE = "mappe-v13";
+var SHELL = ["./", "index.html", "app.js?v=12", "style.css?v=10", "manifest.webmanifest?v=1", "icon-192.png?v=1"];
 
 self.addEventListener("install", function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(SHELL); }).catch(function () {}).then(function () { return self.skipWaiting(); }));

@@ -240,7 +240,7 @@
       t = z.auftrag.ort; u = z.auftrag.titel;
     } else if (s === "formular") {
       t = z.formularId ? "Auftrag bearbeiten" : "Neuer Auftrag";
-      u = ichBinChef() ? "nur Chef" : "";
+      u = "";
     } else if (s === "ich") {
       t = "Mein Bereich"; u = z.ich ? z.ich.konto.name : "";
     } else if (s === "leute") {
@@ -321,6 +321,7 @@
     } else {
       if (f === "rot") { m.appendChild(fristPille(a)); m.appendChild(el("span", "pill p-blau", "frei")); }
       else m.appendChild(el("span", "pill p-blau", "frei"));
+      if (zuText(a)) m.appendChild(el("span", "pill p-zu", zuText(a)));
       var teile = [];
       if (f !== "rot") teile.push(a.frist ? "Frist " + kurzText(a.frist) : "ohne Frist");
       if (a.kommentare) teile.push(a.kommentare + (a.kommentare === 1 ? " Kommentar" : " Kommentare"));
@@ -349,7 +350,8 @@
   function listeZeichnen() {
     var ich = meineId();
     var l = z.liste.filter(function (a) {
-      if (z.reiter === "meine") return a.status === "dran" && (a.dran_konto === ich || (a.beteiligte || []).indexOf(ich) >= 0);
+      if (z.reiter === "meine") return (a.status === "dran" && (a.dran_konto === ich || (a.beteiligte || []).indexOf(ich) >= 0)) ||
+        (a.status === "frei" && a.zugewiesen_an === ich);
       if (z.reiter === "frei") return a.status === "frei";
       if (z.reiter === "arbeit") return a.status === "dran";
       if (z.reiter === "erledigt") return a.status === "erledigt";
@@ -388,6 +390,13 @@
   function fristAm(tag) {
     return z.liste.filter(function (a) { return a.status !== "erledigt" && a.frist === tag; });
   }
+  // Zuweisung ohne Termin: Text "→ Alp" bzw. "Dir zugewiesen"
+  function zuText(a) {
+    if (a.status !== "frei" || !a.zugewiesen_an) return "";
+    return a.zugewiesen_an === meineId() ? "Dir zugewiesen" : "→ " + nameVon(a.zugewiesen_an);
+  }
+  function fremdZugewiesen(a) { return a.status === "frei" && !!a.zugewiesen_an && a.zugewiesen_an !== meineId(); }
+
   function freieAuftraege() {
     return z.liste.filter(function (a) { return a.status === "frei"; }).sort(vergleich);
   }
@@ -437,7 +446,9 @@
     u.appendChild(el("span", "titel", "Noch nicht eingeplant: " + frei.length));
     if (!frei.length) u.appendChild(el("span", "leise klein", "Alles ist eingeplant."));
     frei.forEach(function (a) {
-      u.appendChild(eintrag(a, a.ort + " · " + a.titel + (a.frist ? " (Frist " + kurzText(a.frist) + ")" : ""), false));
+      var zz = eintrag(a, a.ort + " · " + a.titel + (a.frist ? " (Frist " + kurzText(a.frist) + ")" : ""), false);
+      if (zuText(a)) { zz.appendChild(document.createTextNode(" ")); zz.appendChild(el("span", "zu-hinweis", zuText(a))); }
+      u.appendChild(zz);
     });
     agendaZeichnen(erster, letzter);
   }
@@ -462,7 +473,10 @@
       (function (t) { plus.addEventListener("click", function () { blattOeffnen(t); }); })(tag);
       kopf.appendChild(plus);
       blk.appendChild(kopf);
-      fristen.forEach(function (a) { blk.appendChild(agendaEintrag(a, "rot", "Frist · " + a.ort + " · " + a.titel, a.status === "dran" ? werMacht(a) + " ist dran" : "noch frei")); });
+      fristen.forEach(function (a) {
+        blk.appendChild(agendaEintrag(a, "rot", "Frist · " + a.ort + " · " + a.titel,
+          a.status === "dran" ? werMacht(a) + " ist dran" : (zuText(a) ? "noch frei · " + zuText(a) : "noch frei")));
+      });
       l.forEach(function (a) {
         var mit = (a.beteiligte || []).map(nameVon);
         var wer = werMacht(a) + (mit.length ? " + " + mit.join(", ") : "") + (a.weitere_personen ? " + " + a.weitere_personen : "");
@@ -532,7 +546,7 @@
       k.appendChild(pkt);
     }
     var zeile = "";
-    if (a.status === "frei") zeile = a.frist ? "Frist " + kurzText(a.frist) : "";
+    if (a.status === "frei") zeile = [zuText(a), a.frist ? "Frist " + kurzText(a.frist) : ""].filter(Boolean).join(" · ");
     else if (a.status === "dran") {
       var t = termineVon(a), n = (a.beteiligte || []).length;
       zeile = kuerzel(nameVon(a.dran_konto)) + (n ? "+" + n : "") + " · " +
@@ -672,6 +686,57 @@
   function tageZwischen(a, b) { return Math.round((alsDatum(b) - alsDatum(a)) / 86400000); }
 
   // Beteiligte: Haken für aktive Mitglieder (ohne den Verantwortlichen) + freies Feld
+  // "Wer ist verantwortlich?" – nur für Chefs: "Ich" oder ein aktives Mitglied (vorbelegt "Ich")
+  function werEditor(box, vorwahl, beiAenderung, ohneId) {
+    box.textContent = "";
+    var f = el("div", "feld wer-wahl");
+    var l = el("label", null, "Wer ist verantwortlich?");
+    var sel = el("select");
+    sel.id = "wer-" + Math.floor(Math.random() * 1e6);
+    l.htmlFor = sel.id;
+    var ich = el("option", null, "Ich");
+    ich.value = meineId() || "";
+    sel.appendChild(ich);
+    (z.konten || []).filter(function (k) { return k.aktiv === true && k.id !== meineId() && k.id !== ohneId; }).forEach(function (k) {
+      var o = el("option", null, k.name);
+      o.value = k.id;
+      sel.appendChild(o);
+    });
+    sel.value = vorwahl && [].slice.call(sel.options).some(function (o) { return o.value === vorwahl; }) ? vorwahl : ich.value;
+    sel.addEventListener("change", function () { if (beiAenderung) beiAenderung(sel.value); });
+    f.appendChild(l); f.appendChild(sel);
+    box.appendChild(f);
+    return { lesen: function () { return sel.value; }, auswahl: sel };
+  }
+
+  // Personen-Auswahl (Zuweisen): aktive Konten inkl. mir; Mitglieder sehen keinen Status -> Server prüft
+  function personenAuswahl(box, beschriftung, vorwahl, mitNiemand) {
+    var f = el("div", "feld wer-wahl");
+    var l = el("label", null, beschriftung);
+    var sel = el("select");
+    sel.id = "pers-" + Math.floor(Math.random() * 1e6);
+    l.htmlFor = sel.id;
+    personenOptionen(sel, vorwahl, mitNiemand);
+    f.appendChild(l); f.appendChild(sel);
+    box.appendChild(f);
+    return sel;
+  }
+  function personenOptionen(sel, vorwahl, mitNiemand) {
+    sel.textContent = "";
+    var leer = el("option", null, mitNiemand ? "– niemand –" : "Bitte wählen …");
+    leer.value = "";
+    sel.appendChild(leer);
+    var ich = el("option", null, "Ich (" + (z.ich ? z.ich.konto.name : "") + ")");
+    ich.value = meineId() || "";
+    sel.appendChild(ich);
+    (z.konten || []).filter(function (k) { return k.aktiv !== false && k.id !== meineId(); }).forEach(function (k) {
+      var o = el("option", null, k.name);
+      o.value = k.id;
+      sel.appendChild(o);
+    });
+    sel.value = vorwahl || "";
+  }
+
   function dabeiEditor(box, ausgewaehlt, weitere, ausserId) {
     box.textContent = "";
     box.appendChild(el("b", "klein", "Wer ist noch dabei?"));
@@ -752,7 +817,7 @@
 
     var liste = $("blatt-frei");
     liste.textContent = "";
-    var frei = freieAuftraege();
+    var frei = freieAuftraege().filter(function (a) { return ichBinChef() || !fremdZugewiesen(a); });
     if (frei.length) {
       liste.appendChild(el("b", "klein", "Welcher Auftrag? (du planst ihn für dich ein)"));
       frei.forEach(function (a) {
@@ -762,6 +827,7 @@
         w.setAttribute("aria-pressed", "false");
         w.appendChild(el("span", "punkt"));
         w.appendChild(el("span", "wahl-text", a.ort + " · " + a.titel));
+        if (zuText(a)) w.appendChild(el("span", "pill p-zu", zuText(a)));
         if (a.frist) w.appendChild(el("span", "pill " + (farbe(a) === "rot" ? "p-rot" : "p-grau"), "Frist " + kurzText(a.frist)));
         w.addEventListener("click", function () {
           z.blatt.wahl = a.id;
@@ -785,7 +851,16 @@
       if (z.blatt) z.blatt.vergangenOk = false;
       $("blatt-vergangen").classList.add("versteckt");
     });
-    z.blatt.dabei = dabeiEditor($("blatt-dabei"), behalten ? behalten.beteiligte : [], behalten ? behalten.weitere : "", meineId());
+    var werStart = behalten && behalten.fuer ? behalten.fuer : meineId();
+    z.blatt.dabei = dabeiEditor($("blatt-dabei"), behalten ? behalten.beteiligte : [], behalten ? behalten.weitere : "", werStart);
+    z.blatt.wer = null;
+    $("blatt-wer").classList.toggle("versteckt", !ichBinChef() || !frei.length);
+    if (ichBinChef()) {
+      z.blatt.wer = werEditor($("blatt-wer"), werStart, function (fuer) {
+        var alt = z.blatt.dabei.lesen();   // Beteiligte neu aufbauen, ohne den Verantwortlichen
+        z.blatt.dabei = dabeiEditor($("blatt-dabei"), alt.beteiligte.filter(function (x) { return x !== fuer; }), alt.weitere, fuer);
+      });
+    }
     $("blatt-zeit").classList.toggle("versteckt", !frei.length);
     $("blatt-dabei").classList.toggle("versteckt", !frei.length);
     $("blatt-einplanen").classList.toggle("versteckt", !frei.length);
@@ -828,18 +903,22 @@
     $("blatt-vergangen").classList.add("versteckt");
     z.beschaeftigt = true;
     $("blatt-einplanen").disabled = true;
-    rufe("uebernehmen", { id: z.blatt.wahl, termine: gel.termine, beteiligte: dabei.beteiligte, weitere: dabei.weitere }).then(function (a) {
+    var fuer = z.blatt.wer ? z.blatt.wer.lesen() : meineId();
+    var fuerName = fuer && fuer !== meineId() ? nameVon(fuer) : "";
+    var daten = { id: z.blatt.wahl, termine: gel.termine, beteiligte: dabei.beteiligte, weitere: dabei.weitere };
+    if (fuerName) daten.fuer = fuer;
+    rufe(fuerName ? "zuteilen" : "uebernehmen", daten).then(function (a) {
       if (a.ok) {
         var eigeneId = z.blatt.wahl;
         blattZu();
-        toast("Eingeplant – alle wissen jetzt Bescheid.");
+        toast(fuerName ? "Für " + fuerName + " eingeplant – " + fuerName + " bekommt eine Mitteilung." : "Eingeplant – alle wissen jetzt Bescheid.");
         return listeLaden(true).then(function () {
           var x = z.liste.filter(function (y) { return y.id === eigeneId; })[0];
           if (x) { alsGesehen(x.id, signatur(x)); if (z.seite === "mappe") mappeZeichnen(); }
         });
       }
       var text = a.daten.fehler || ("Hat nicht geklappt (Fehler " + a.status + ").");
-      var behalten = { termine: gel.termine, beteiligte: dabei.beteiligte, weitere: dabei.weitere, wahl: z.blatt.wahl };
+      var behalten = { termine: gel.termine, beteiligte: dabei.beteiligte, weitere: dabei.weitere, wahl: z.blatt.wahl, fuer: fuer };
       var tag = z.blatt.tag;
       meldung("blatt-meldung", text);
       return listeLaden(true).then(function () {
@@ -1427,6 +1506,10 @@
     p.textContent = "";
     if (a.archiviert_am) p.appendChild(el("span", "pill p-grau", "archiviert"));
     if (a.status === "frei") p.appendChild(el("span", "pill p-blau", "noch frei"));
+    if (a.status === "frei" && a.zugewiesen_an) {
+      p.appendChild(el("span", "pill p-zu", a.zugewiesen_an === ich ? "Dir zugewiesen – bitte Termin eintragen"
+        : (a.zugewiesen_name || nameVon(a.zugewiesen_an)) + " zugewiesen" + (a.zugewiesen_von_name ? " (von " + a.zugewiesen_von_name + ")" : "")));
+    }
     if (a.status === "dran") {
       p.appendChild(el("span", "pill p-gelb", a.dran_konto === ich ? "Du bist dran" : a.dran_name + " ist dran"));
       p.appendChild(el("span", "pill p-grau", termineKurz(a)));
@@ -1465,22 +1548,60 @@
     var aktiv = !a.archiviert_am;
     var meins = a.status === "dran" && a.dran_konto === ich;
 
-    if (aktiv && a.status === "frei") {
+    var fremdZu = a.status === "frei" && a.zugewiesen_an && a.zugewiesen_an !== ich && !chef;
+    if (aktiv && fremdZu) {
+      box.appendChild(el("p", "hinweis-box", "Dieser Auftrag ist " + (a.zugewiesen_name || nameVon(a.zugewiesen_an)) +
+        " zugewiesen. Nur diese Person (oder ein Chef) trägt den Termin ein."));
+    }
+    if (aktiv && a.status === "frei" && !fremdZu) {
       var auf = el("div", "aufklapp");
-      auf.appendChild(el("b", null, "Wann machst du es?"));
+      auf.appendChild(el("b", null, a.zugewiesen_an === ich ? "Dir zugewiesen – wann machst du es?" : "Wann machst du es?"));
       var tbox = el("div", "stapel-eng"), dbox = el("div", "stapel-eng");
       auf.appendChild(tbox); auf.appendChild(dbox);
       var te = terminEditor(tbox, [{ von: z.heute, bis: z.heute }], null, null);
       var de = dabeiEditor(dbox, [], "", ich);
-      auf.appendChild(knopf("Ich übernehme das", "", function () {
+      var we = null;
+      var los = knopf("Ich übernehme das", "", function () {
         var g = te.lesen();
         if (g.fehler) { toast(g.fehler); return; }
         var dd = de.lesen();
-        aktion("uebernehmen", { id: a.id, termine: g.termine, beteiligte: dd.beteiligte, weitere: dd.weitere }, "Übernommen – alle wissen jetzt Bescheid.");
-      }));
+        var fuer = we ? we.lesen() : ich;
+        if (fuer && fuer !== ich) {
+          aktion("zuteilen", { id: a.id, fuer: fuer, termine: g.termine, beteiligte: dd.beteiligte, weitere: dd.weitere }, "Für " + nameVon(fuer) + " eingeplant.");
+        } else {
+          aktion("uebernehmen", { id: a.id, termine: g.termine, beteiligte: dd.beteiligte, weitere: dd.weitere }, "Übernommen – alle wissen jetzt Bescheid.");
+        }
+      });
+      if (chef) {
+        var wbox = el("div", "stapel-eng");
+        auf.insertBefore(wbox, dbox);
+        we = werEditor(wbox, ich, function (fuer) {
+          var alt = de.lesen();
+          de = dabeiEditor(dbox, alt.beteiligte.filter(function (x) { return x !== fuer; }), alt.weitere, fuer);
+          los.textContent = fuer && fuer !== ich ? "Für " + nameVon(fuer) + " einplanen" : "Ich übernehme das";
+        });
+      }
+      auf.appendChild(los);
       box.appendChild(auf);
       box.appendChild(knopf("Ist schon erledigt", "leise", function () {
         if (confirm("Diesen Auftrag als erledigt melden? Er wird dir zugeordnet.")) aktion("erledigt", { id: a.id }, "Als erledigt gemeldet.");
+      }));
+    }
+    // Zuweisen ohne Termin: frei + noch nicht zugewiesen -> jeder; schon zugewiesen -> Chef, Zuweisender, Zugewiesener
+    if (aktiv && a.status === "frei") {
+      var darfZu = !a.zugewiesen_an || chef || a.zugewiesen_von === ich || a.zugewiesen_an === ich;
+      if (darfZu) box.appendChild(aufklappKnopf(a.zugewiesen_an ? "Zuweisung ändern/aufheben" : "Jemandem zuweisen", function (inhalt) {
+        var zb = el("div", "stapel-eng");
+        inhalt.appendChild(zb);
+        var sel = personenAuswahl(zb, "Zuweisen an", a.zugewiesen_an || "", false);
+        inhalt.appendChild(el("p", "leise klein", "Die Person bekommt eine Mitteilung und trägt den Termin selbst ein."));
+        inhalt.appendChild(knopf("Zuweisen", "", function () {
+          if (!sel.value) { toast("Bitte eine Person wählen."); return; }
+          aktion("zuweisen", { id: a.id, an: sel.value }, "Zugewiesen an " + (sel.value === ich ? "dich" : nameVon(sel.value)) + ".");
+        }));
+        if (a.zugewiesen_an) inhalt.appendChild(knopf("Zuweisung aufheben", "leise", function () {
+          aktion("zuweisen", { id: a.id, an: null }, "Zuweisung aufgehoben.");
+        }));
       }));
     }
 
@@ -1508,6 +1629,23 @@
           aktion("plan", { id: a.id, termine: g.termine }, "Termine gespeichert.");
         }));
       }));
+      if (chef) box.appendChild(aufklappKnopf("Verantwortlich ändern", function (inhalt) {
+        var vb = el("div", "stapel-eng");
+        inhalt.appendChild(vb);
+        var ve = werEditor(vb, a.dran_konto, null, null);
+        if (a.dran_konto !== meineId() && ![].slice.call(ve.auswahl.options).some(function (o) { return o.value === a.dran_konto; })) {
+          var alt = el("option", null, a.dran_name + " (bisher)");
+          alt.value = a.dran_konto;
+          ve.auswahl.appendChild(alt);
+        }
+        ve.auswahl.value = a.dran_konto;
+        inhalt.appendChild(el("p", "leise klein", "Der bisherige Verantwortliche wird nicht automatisch „dabei“."));
+        inhalt.appendChild(knopf("Verantwortlich speichern", "", function () {
+          var fuer = ve.lesen();
+          if (fuer === a.dran_konto) { toast("Das ist schon der Verantwortliche."); return; }
+          aktion("verantwortlich", { id: a.id, fuer: fuer }, "Verantwortlich ist jetzt " + nameVon(fuer) + ".");
+        }));
+      }));
       box.appendChild(aufklappKnopf("Wer ist dabei? ändern", function (inhalt) {
         var db = el("div", "stapel-eng");
         inhalt.appendChild(db);
@@ -1519,7 +1657,11 @@
       }));
     }
 
-    if (aktiv && a.status !== "erledigt" && (meins || chef)) {
+    var ersteller = !!a.angelegt_von && a.angelegt_von === ich;
+    if (!chef && ersteller && aktiv && a.status !== "erledigt") {
+      box.appendChild(knopf("Bearbeiten", "leise", function () { formularZeigen(a); }));   // eigener Auftrag (z. B. Tippfehler)
+    }
+    if (aktiv && a.status !== "erledigt" && (meins || chef || ersteller)) {
       box.appendChild(aufklappKnopf(a.frist ? "Frist ändern" : "Frist setzen", function (inhalt) {
         var fr = datumFeld(a.frist, "Frist");
         inhalt.appendChild(fr.feld);
@@ -1575,7 +1717,7 @@
     switch (v.art) {
       case "angelegt": return wer + " hat den Auftrag angelegt" + t;
       case "bearbeitet": return wer + " hat den Auftrag bearbeitet";
-      case "uebernommen": return wer + " hat übernommen" + (v.text ? " – " + v.text : "");
+      case "uebernommen": return /^von .+ zugeteilt/.test(v.text || "") ? v.text : wer + " hat übernommen" + (v.text ? " – " + v.text : "");
       case "abgegeben": return wer + " hat abgegeben" + t;
       case "erledigt": return wer + " hat erledigt ✓" + t;
       case "wieder_offen": return wer + " hat wieder geöffnet";
@@ -1620,6 +1762,8 @@
     $("f-von").value = tag || z.heute;
     $("f-bis").value = tag || z.heute;
     $("f-selbst-zeit").classList.toggle("versteckt", !$("f-selbst").checked);
+    $("f-zuweisen-box").classList.toggle("versteckt", !!a);
+    personenOptionen($("f-zuweisen"), "", true);
     z.formularVersion = a ? a.version : null;
     $("f-ort").value = a ? a.ort : "";
     $("f-titel").value = a ? a.titel : "";
@@ -1642,6 +1786,7 @@
     if (!daten.titel) { meldung("f-meldung", "Bitte angeben, was zu tun ist."); return; }
     var neu = !z.formularId;
     var selbst = neu && $("f-selbst").checked;
+    var zuAn = neu && !selbst ? $("f-zuweisen").value : "";   // "Ich mache es selbst" hat Vorrang
     var von = $("f-von").value, bis = $("f-bis").value;
     if (selbst) {
       if (!von || !bis || bis < von) { meldung("f-meldung", "„Ich mache es selbst“: bitte einen gültigen Zeitraum wählen (Bis nicht vor Von)."); return; }
@@ -1649,7 +1794,7 @@
     }
     meldung("f-meldung", "");
     if (!neu) { daten.id = z.formularId; daten.version = z.formularVersion; }
-    aktion(neu ? "anlegen" : "aendern", daten, neu ? (selbst ? null : "Auftrag angelegt.") : "Gespeichert.", function (erg) {
+    aktion(neu ? "anlegen" : "aendern", daten, neu ? (selbst || zuAn ? null : "Auftrag angelegt.") : "Gespeichert.", function (erg) {
       if (!erg) return;
       if (selbst && erg.daten && erg.daten.id) {
         // gleich für mich einplanen; scheitert das, bleibt der Auftrag frei
@@ -1660,11 +1805,19 @@
           toast("Auftrag angelegt, aber das Einplanen hat nicht geklappt (" + e.message + "). Er ist noch frei.");
         }).then(function () { listeLaden(true); });   // erst nach anlegen + uebernehmen einmal neu laden
       }
+      if (zuAn && erg.daten && erg.daten.id) {
+        rufe("zuweisen", { id: erg.daten.id, an: zuAn }).then(function (u) {
+          if (u.ok) toast("Auftrag angelegt und " + (zuAn === meineId() ? "dir" : nameVon(zuAn)) + " zugewiesen.");
+          else toast("Auftrag angelegt, aber das Zuweisen hat nicht geklappt (" + (u.daten.fehler || u.status) + ").");
+        }, function (e) {
+          toast("Auftrag angelegt, aber das Zuweisen hat nicht geklappt (" + e.message + ").");
+        }).then(function () { listeLaden(true); });
+      }
       // zurück dorthin, woher das Formular kam (neu: Mappe, bearbeiten: Auftrag – wird dabei frisch geladen)
       if (history.state && history.state.mappe === "formular") history.back();
       else if (neu) zeigeMappe();
       else auftragOeffnen(z.formularId, true);
-    }, selbst);
+    }, selbst || !!zuAn);
   }
 
   // ---------------- Mein Bereich ----------------

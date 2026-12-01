@@ -203,6 +203,10 @@ textarea { resize: vertical; }
 .agenda-eintrag.rot { background: var(--rot-bg); border-left-color: var(--rot); color: var(--rot); }
 .agenda-eintrag .klein { color: var(--muted); }
 .agenda-leer { color: var(--muted); }
+.wer-wahl select { background: var(--card); border: 1px solid var(--line); border-radius: .5rem; padding: .55rem .6rem; width: 100%; font-size: max(1rem, 16px); }
+/* Zuweisung ohne Termin: hervorgehoben */
+.p-zu { background: var(--accent); color: var(--accent-ink); }
+.zu-hinweis { font-weight: 700; color: var(--fg); background: var(--gelb-bg); border-radius: .3rem; padding: 0 .3rem; }
 .mitmachen-klein { align-self: flex-start; background: var(--card); border: 1px solid var(--navy); color: var(--navy); border-radius: 1rem;
   padding: .2rem .7rem; font: inherit; font-size: .8rem; font-weight: 600; cursor: pointer; }
 
